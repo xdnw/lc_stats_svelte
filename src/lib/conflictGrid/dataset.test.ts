@@ -160,6 +160,8 @@ function createSyntheticConflictFixture(): Conflict {
 
 function createCustomViewConfig(): ConflictGridViewConfig {
     return {
+        statsMode: "full",
+        scope: null,
         customColumns: [
             sanitizeConflictCustomColumn({
                 kind: "member-rollup",
@@ -191,6 +193,8 @@ function createCustomViewConfig(): ConflictGridViewConfig {
 
 function createRowFormulaViewConfig(): ConflictGridViewConfig {
     return {
+        statsMode: "full",
+        scope: null,
         customColumns: [
             sanitizeConflictCustomColumn({
                 kind: "row-formula",
@@ -858,6 +862,8 @@ describe("conflictGrid dataset", () => {
             },
         })!;
         const viewConfig = {
+            statsMode: "full" as const,
+            scope: null,
             customColumns: [countNotEqualValue, shareNotEqualMetric],
         };
 

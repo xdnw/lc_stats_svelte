@@ -14,6 +14,9 @@ const DEFAULTS = {
     order: "desc" as const,
     columns: ["name", "net:damage", "off:wars"],
     customColumns: [],
+    statsMode: "full" as const,
+    scopeEntity: null,
+    scopedIdsByCoalition: [[], []] as [number[], number[]],
 };
 
 describe("conflictLayoutQueryState", () => {
@@ -35,6 +38,9 @@ describe("conflictLayoutQueryState", () => {
                 "off:wars",
             ],
             customColumns: [],
+            statsMode: "full",
+            scopeEntity: null,
+            scopedIdsByCoalition: [[], []],
         });
     });
 
@@ -52,6 +58,9 @@ describe("conflictLayoutQueryState", () => {
             order: "asc",
             columns: ["alliance", "name", "net:damage", "off:wars"],
             customColumns: [],
+            statsMode: "full",
+            scopeEntity: null,
+            scopedIdsByCoalition: [[], []],
         });
     });
 
@@ -67,6 +76,9 @@ describe("conflictLayoutQueryState", () => {
             order: "desc",
             columns: ["name", "loss:infra", "off:wars"],
             customColumns: [],
+            statsMode: "full",
+            scopeEntity: null,
+            scopedIdsByCoalition: [[], []],
         });
     });
 
@@ -100,6 +112,9 @@ describe("conflictLayoutQueryState", () => {
             "loss:infra",
             "off:wars",
         ]);
+        expect(parsed.statsMode).toBe("full");
+        expect(parsed.scopeEntity).toBeNull();
+        expect(parsed.scopedIdsByCoalition).toEqual([[], []]);
     });
 
     it("serializes normalized layout state without changing query shape", () => {
@@ -110,6 +125,9 @@ describe("conflictLayoutQueryState", () => {
                 order: "desc",
                 columns: ["name", "loss:infra", "off:wars"],
                 customColumns: [],
+                statsMode: "full",
+                scopeEntity: null,
+                scopedIdsByCoalition: [[], []],
             }),
         ).toEqual({
             layout: "alliance",
@@ -117,6 +135,10 @@ describe("conflictLayoutQueryState", () => {
             order: "desc",
             columns: "name.loss:infra.off:wars",
             cc: null,
+            stats: "full",
+            scope: null,
+            sc0: null,
+            sc1: null,
         });
     });
 
@@ -145,5 +167,21 @@ describe("conflictLayoutQueryState", () => {
         const parsed = parseConflictLayoutQuery(query, DEFAULTS);
         expect(parsed.customColumns).toEqual(parsedCustomColumns);
         expect(parsed.columns).toEqual(["alliance", "name", "off:wars"]);
+    });
+
+    it("normalizes scoped query state into sorted deduped ids", () => {
+        const query = new URLSearchParams({
+            layout: "alliance",
+            stats: "scoped",
+            scope: "alliance",
+            sc0: "7.5.7.bad.3",
+            sc1: "10.2.10",
+        });
+
+        expect(parseConflictLayoutQuery(query, DEFAULTS)).toMatchObject({
+            statsMode: "scoped",
+            scopeEntity: "alliance",
+            scopedIdsByCoalition: [[3, 5, 7], [2, 10]],
+        });
     });
 });

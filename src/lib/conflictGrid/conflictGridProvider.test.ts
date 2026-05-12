@@ -57,7 +57,6 @@ function createWorkerClient(
         datasetRef: {
             datasetKey: "conflict-grid:fixture-conflict:v1",
             conflictId: "fixture-conflict",
-            url: "https://example.invalid/conflict.gzip",
             version: "1",
         },
         bootstrap: async (layout) => ({
@@ -149,7 +148,7 @@ describe("conflictGridProvider", () => {
             expect.objectContaining({
                 viewport: { start: 0, end: 196 },
             }),
-            { customColumns: [] },
+            { customColumns: [], statsMode: "full", scope: null },
         );
         expect(state.viewport).toEqual({ start: -12.5, end: 196.9 });
     });
@@ -173,7 +172,7 @@ describe("conflictGridProvider", () => {
             expect.objectContaining({
                 viewport: undefined,
             }),
-            { customColumns: [] },
+            { customColumns: [], statsMode: "full", scope: null },
         );
     });
 
@@ -198,6 +197,8 @@ describe("conflictGridProvider", () => {
 
     it("passes the current view config through bootstrap and query calls", async () => {
         const viewConfig: ConflictGridViewConfig = {
+            statsMode: "full",
+            scope: null,
             customColumns: [
                 sanitizeConflictCustomColumn({
                     kind: "member-rollup",

@@ -1,5 +1,10 @@
 import { normalizeConflictLayoutColumns } from "./conflictLayoutQueryState";
 import type { ConflictCustomColumnConfig } from "./conflictCustomColumns";
+import {
+    normalizeConflictGridScopeIds,
+    type ConflictGridScopeEntity,
+    type ConflictGridStatsMode,
+} from "./conflictGrid/protocol";
 
 export type ConflictTableLayoutPreset = {
     sort: string;
@@ -13,7 +18,15 @@ export type ConflictTableLayoutState = {
     order: "asc" | "desc";
     columns: string[];
     customColumns: ConflictCustomColumnConfig[];
+    statsMode: ConflictGridStatsMode;
+    scopeEntity: ConflictGridScopeEntity | null;
+    scopedIdsByCoalition: [number[], number[]];
 };
+
+type ConflictTableViewStateInput = Partial<Pick<
+    ConflictTableLayoutState,
+    "statsMode" | "scopeEntity" | "scopedIdsByCoalition"
+>>;
 
 const BREAKDOWN_COLUMNS = [
     "GROUND_TANKS_MUNITIONS_USED_UNNECESSARY",
@@ -129,6 +142,31 @@ export function createDefaultConflictTableLayoutState(): ConflictTableLayoutStat
         order: "desc",
         columns: [...DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.columns],
         customColumns: [],
+        statsMode: "full",
+        scopeEntity: null,
+        scopedIdsByCoalition: [[], []],
+    };
+}
+
+function normalizeConflictTableViewState(
+    state: ConflictTableViewStateInput | undefined,
+): Pick<ConflictTableLayoutState, "statsMode" | "scopeEntity" | "scopedIdsByCoalition"> {
+    const statsMode = state?.statsMode === "scoped" ? "scoped" : "full";
+    return {
+        statsMode,
+        scopeEntity: statsMode === "scoped"
+            ? state?.scopeEntity === "nation"
+                ? "nation"
+                : state?.scopeEntity === "alliance"
+                  ? "alliance"
+                  : null
+            : null,
+        scopedIdsByCoalition: statsMode === "scoped"
+            ? [
+                normalizeConflictGridScopeIds(state?.scopedIdsByCoalition?.[0]),
+                normalizeConflictGridScopeIds(state?.scopedIdsByCoalition?.[1]),
+            ]
+            : [[], []],
     };
 }
 
@@ -144,12 +182,19 @@ function areConflictCustomColumnsEqual(
 export function isConflictTableLayoutStateEqual(
     state: Pick<
         ConflictTableLayoutState,
-        "layout" | "sort" | "order" | "columns" | "customColumns"
+        | "layout"
+        | "sort"
+        | "order"
+        | "columns"
+        | "customColumns"
+        | "statsMode"
+        | "scopeEntity"
+        | "scopedIdsByCoalition"
     >,
     input: Pick<
         ConflictTableLayoutState,
         "sort" | "order" | "columns" | "customColumns"
-    >,
+    > & ConflictTableViewStateInput,
 ): boolean {
     const normalizedInputColumns = normalizeConflictLayoutColumns(
         state.layout,
@@ -158,10 +203,22 @@ export function isConflictTableLayoutStateEqual(
             customColumnIds: input.customColumns.map((column) => column.id),
         },
     );
+    const normalizedStateView = normalizeConflictTableViewState(state);
+    const normalizedInputView = normalizeConflictTableViewState(input);
     return (
         state.sort === input.sort &&
         state.order === input.order &&
         areConflictCustomColumnsEqual(state.customColumns, input.customColumns) &&
+        normalizedStateView.statsMode === normalizedInputView.statsMode &&
+        normalizedStateView.scopeEntity === normalizedInputView.scopeEntity &&
+        normalizedStateView.scopedIdsByCoalition[0].length === normalizedInputView.scopedIdsByCoalition[0].length &&
+        normalizedStateView.scopedIdsByCoalition[0].every(
+            (value, index) => value === normalizedInputView.scopedIdsByCoalition[0][index],
+        ) &&
+        normalizedStateView.scopedIdsByCoalition[1].length === normalizedInputView.scopedIdsByCoalition[1].length &&
+        normalizedStateView.scopedIdsByCoalition[1].every(
+            (value, index) => value === normalizedInputView.scopedIdsByCoalition[1][index],
+        ) &&
         state.columns.length === normalizedInputColumns.length &&
         state.columns.every((value, index) => value === normalizedInputColumns[index])
     );
@@ -170,7 +227,14 @@ export function isConflictTableLayoutStateEqual(
 export function detectConflictTableLayoutPresetKey(
     state: Pick<
         ConflictTableLayoutState,
-        "layout" | "sort" | "order" | "columns" | "customColumns"
+        | "layout"
+        | "sort"
+        | "order"
+        | "columns"
+        | "customColumns"
+        | "statsMode"
+        | "scopeEntity"
+        | "scopedIdsByCoalition"
     >,
 ): string | null {
     if (state.customColumns.length > 0) {
@@ -193,7 +257,14 @@ export function detectConflictTableLayoutPresetKey(
 export function isConflictTableDefaultPresetState(
     state: Pick<
         ConflictTableLayoutState,
-        "layout" | "sort" | "order" | "columns" | "customColumns"
+        | "layout"
+        | "sort"
+        | "order"
+        | "columns"
+        | "customColumns"
+        | "statsMode"
+        | "scopeEntity"
+        | "scopedIdsByCoalition"
     >,
 ): boolean {
     return isConflictTableLayoutStateEqual(state, {

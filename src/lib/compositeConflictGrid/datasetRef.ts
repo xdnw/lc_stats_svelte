@@ -1,4 +1,4 @@
-import { getConflictDataUrl } from "../runtime";
+import { createConflictSourceRefs } from "../conflictSourceLoader";
 import type {
     CompositeConflictGridDatasetRef,
     CompositeConflictGridSourceConflict,
@@ -16,12 +16,8 @@ function basePathScopeKey(basePath?: string): string {
 
 export function createCompositeConflictGridSourceConflicts(
     conflictIds: string[],
-    version: string,
 ): CompositeConflictGridSourceConflict[] {
-    return conflictIds.map((id) => ({
-        id,
-        url: getConflictDataUrl(id, version),
-    }));
+    return createConflictSourceRefs(conflictIds);
 }
 
 export function createCompositeConflictGridDatasetRef(options: {
@@ -35,10 +31,7 @@ export function createCompositeConflictGridDatasetRef(options: {
     return {
         datasetKey: `composite-grid:${options.signature}:aid:${options.selectedAllianceId}:v${options.version}:base:${basePathScopeKey(basePath)}`,
         signature: options.signature,
-        conflicts: createCompositeConflictGridSourceConflicts(
-            options.conflictIds,
-            options.version,
-        ),
+        conflicts: createCompositeConflictGridSourceConflicts(options.conflictIds),
         selectedAllianceId: options.selectedAllianceId,
         version: options.version,
         basePath,

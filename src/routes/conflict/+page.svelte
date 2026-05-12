@@ -26,6 +26,8 @@
     import type {
         ConflictGridMeta,
         ConflictGridPresetMetrics,
+        ConflictGridScopeConfig,
+        ConflictGridViewConfig,
         ConflictKpiRankingRow,
     } from "$lib/conflictGrid/protocol";
     import {
@@ -491,6 +493,7 @@
                             conflictKpiProviderModule.createConflictKpiProvider({
                                 client,
                                 bootstrapLayout: _layoutData.layout,
+                                getViewConfig: getConflictGridViewConfig,
                             });
 
                         if (selectedConflictGridRowIds.length > 0) {
@@ -747,12 +750,18 @@
             order: "desc",
             columns: [...DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.columns],
             customColumns: [],
+            statsMode: "full",
+            scopeEntity: null,
+            scopedIdsByCoalition: [[], []],
         });
         _layoutData.layout = nextLayoutState.layout;
         _layoutData.sort = nextLayoutState.sort;
         _layoutData.order = nextLayoutState.order;
         _layoutData.columns = nextLayoutState.columns;
         _layoutData.customColumns = nextLayoutState.customColumns;
+        _layoutData.statsMode = nextLayoutState.statsMode;
+        _layoutData.scopeEntity = nextLayoutState.scopeEntity;
+        _layoutData.scopedIdsByCoalition = nextLayoutState.scopedIdsByCoalition;
         selectedLayoutPresetKey = detectLayoutPresetKey();
     }
 
@@ -763,9 +772,21 @@
         );
     }
 
-    function getConflictGridViewConfig() {
+    function getConflictGridViewConfig(): ConflictGridViewConfig {
+        const scope: ConflictGridScopeConfig | null =
+            _layoutData.statsMode === "scoped" && _layoutData.scopeEntity
+                ? {
+                    entity: _layoutData.scopeEntity,
+                    coalitionEntityIds: [
+                        [..._layoutData.scopedIdsByCoalition[0]],
+                        [..._layoutData.scopedIdsByCoalition[1]],
+                    ],
+                }
+                : null;
         return {
             customColumns: customColumnsForGrid,
+            statsMode: _layoutData.statsMode,
+            scope,
         };
     }
 
@@ -1129,6 +1150,10 @@
             sort: DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.sort,
             order: "desc",
             columns: DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.columns.join("."),
+            stats: "full",
+            scope: null,
+            sc0: null,
+            sc1: null,
             kpiw: serializeKpiWidgetsForUrlWithId(DEFAULT_KPI_WIDGETS, makeKpiId),
         };
     }
@@ -1281,6 +1306,9 @@
         _layoutData.sort = DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.sort;
         _layoutData.order = "desc";
         _layoutData.customColumns = [];
+        _layoutData.statsMode = "full";
+        _layoutData.scopeEntity = null;
+        _layoutData.scopedIdsByCoalition = [[], []];
         showConflictCustomColumnModal = false;
         selectedLayoutPresetKey = DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET_KEY;
         kpiWidgetActions.setWidgets([...DEFAULT_KPI_WIDGETS]);

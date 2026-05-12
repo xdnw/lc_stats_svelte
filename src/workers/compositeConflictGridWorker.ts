@@ -10,6 +10,7 @@ import {
     isCompositeMergeError,
     mergeCompositeConflict,
 } from "../lib/compositeMerge";
+import { loadConflictSourceInWorker } from "../lib/conflictSourceLoader";
 import type {
     CompositeConflictGridBootstrapPayload,
     CompositeConflictGridDatasetRef,
@@ -17,10 +18,6 @@ import type {
     CompositeConflictGridResolveResult,
     CompositeConflictGridWorkerRequest,
 } from "../lib/compositeConflictGrid/protocol";
-import { createAppUnpackr } from "../lib/msgpack";
-import type { Conflict } from "../lib/types";
-
-const unpackr = createAppUnpackr();
 
 type ConflictGridDataset = ReturnType<typeof createConflictGridDataset>;
 
@@ -56,16 +53,6 @@ const pendingDatasets = new Map<string, Promise<EnsuredDataset>>();
 
 function getLoadKey(signature: string, version: string): string {
     return `composite-grid-load:${signature}:v${version}`;
-}
-
-async function fetchConflict(url: string): Promise<Conflict> {
-    const response = await fetch(url);
-    if (!response.body) {
-        throw new Error("Response body is null");
-    }
-    const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
-    const arrayBuffer = await new Response(stream).arrayBuffer();
-    return unpackr.unpack(new Uint8Array(arrayBuffer)) as Conflict;
 }
 
 function buildResolveResult(
@@ -120,7 +107,10 @@ async function ensureLoaded(
                     index += 1;
                     const conflict = request.conflicts[current];
                     try {
-                        const payload = await fetchConflict(conflict.url);
+                        const payload = await loadConflictSourceInWorker({
+                            id: conflict.id,
+                            version: request.version,
+                        });
                         loadedByIndex[current] = { id: conflict.id, data: payload };
                     } catch {
                         failedByIndex[current] = conflict.id;

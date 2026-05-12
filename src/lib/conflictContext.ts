@@ -1,6 +1,5 @@
-import { decompressBson } from "./binary";
+import { loadConflictSourceOnMainThread } from "./conflictSourceLoader";
 import { mergeCompositeConflict, type CompositeMergeDiagnostics } from "./compositeMerge";
-import { getConflictDataUrl } from "./runtime";
 import type { Conflict } from "./types";
 import type { ConflictRouteContext } from "./routeBootstrap";
 import { deriveAavaCapability } from "./aava";
@@ -40,12 +39,10 @@ async function loadConflictById(
     id: string,
     conflictDataVersion: string | number,
 ): Promise<Conflict> {
-    return (await decompressBson(
-        getConflictDataUrl(id, conflictDataVersion),
-        {
-            strategy: "worker-bytes",
-        },
-    )) as Conflict;
+    return await loadConflictSourceOnMainThread({
+        id,
+        version: conflictDataVersion,
+    });
 }
 
 function resolveSingleConflictContext(

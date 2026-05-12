@@ -3,10 +3,8 @@ import {
     mergeCompositeConflict,
     type CompositeMergeDiagnostics,
 } from "../lib/compositeMerge";
-import { createAppUnpackr } from "../lib/msgpack";
+import { loadConflictSourceInWorker } from "../lib/conflictSourceLoader";
 import type { Conflict } from "../lib/types";
-
-const unpackr = createAppUnpackr();
 
 export type CompositeContextWorkerResult = {
     mode: "composite";
@@ -25,7 +23,8 @@ type FetchAndMergeRequest = {
     id: number;
     action: "fetchAndMerge";
     signature: string;
-    conflicts: Array<{ id: string; url: string }>;
+    conflicts: Array<{ id: string }>;
+    version: string | number;
     selectedAllianceId: number;
 };
 
@@ -45,25 +44,17 @@ type WorkerFailure = {
     kind?: "domain" | "runtime";
 };
 
-async function fetchConflict(
-    url: string,
-): Promise<Conflict> {
-    const response = await fetch(url);
-    if (!response.body) {
-        throw new Error("Response body is null");
-    }
-    const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
-    const arrayBuffer = await new Response(stream).arrayBuffer();
-    return unpackr.unpack(new Uint8Array(arrayBuffer)) as Conflict;
-}
-
 async function loadConflicts(
-    conflicts: Array<{ id: string; url: string }>,
+    conflicts: Array<{ id: string }>,
+    version: string | number,
 ): Promise<Array<{ id: string; data: Conflict }>> {
     return Promise.all(
         conflicts.map(async (conflict) => ({
             id: conflict.id,
-            data: await fetchConflict(conflict.url),
+            data: await loadConflictSourceInWorker({
+                id: conflict.id,
+                version,
+            }),
         })),
     );
 }
@@ -91,7 +82,7 @@ function resolveCompositeContext(
 async function handleRequest(
     request: CompositeContextWorkerRequest,
 ): Promise<CompositeContextWorkerResult> {
-    const loadedConflicts = await loadConflicts(request.conflicts);
+    const loadedConflicts = await loadConflicts(request.conflicts, request.version);
     return resolveCompositeContext(
         request.signature,
         request.selectedAllianceId,

@@ -1,13 +1,9 @@
 import { createConflictGridDataset } from "../lib/conflictGrid/dataset";
-import { readStreamBytes } from "../lib/compressedBytes";
-import { createAppUnpackr } from "../lib/msgpack";
+import { loadConflictSourceInWorker } from "../lib/conflictSourceLoader";
 import type {
     ConflictGridWorkerRequest,
     ConflictGridDatasetRef,
 } from "../lib/conflictGrid/protocol";
-import type { Conflict } from "../lib/types";
-
-const unpackr = createAppUnpackr();
 
 type ConflictGridDataset = ReturnType<typeof createConflictGridDataset>;
 
@@ -31,16 +27,6 @@ type WorkerFailure = {
 const datasetCache = new Map<string, ConflictGridDataset>();
 const pendingDatasetLoads = new Map<string, Promise<EnsuredDataset>>();
 
-async function fetchConflict(url: string): Promise<Conflict> {
-    const response = await fetch(url);
-    if (!response.body) {
-        throw new Error("Response body is null");
-    }
-    const stream = response.body.pipeThrough(new DecompressionStream("gzip"));
-    const bytes = await readStreamBytes(stream);
-    return unpackr.unpack(bytes) as Conflict;
-}
-
 async function ensureDataset(
     datasetRef: ConflictGridDatasetRef,
 ) : Promise<EnsuredDataset> {
@@ -55,7 +41,10 @@ async function ensureDataset(
     const pending = pendingDatasetLoads.get(datasetRef.datasetKey);
     if (pending) return pending;
 
-    const nextPending = fetchConflict(datasetRef.url)
+    const nextPending = loadConflictSourceInWorker({
+        id: datasetRef.conflictId,
+        version: datasetRef.version,
+    })
         .then((data) => {
             const dataset = createConflictGridDataset({
                 datasetKey: datasetRef.datasetKey,
@@ -135,11 +124,12 @@ async function handleRequest(request: ConflictGridWorkerRequest): Promise<unknow
             return dataset.getSelectionSnapshot(
                 request.layout,
                 request.selectedRowIds,
+                request.viewConfig,
             );
         case "ranking":
-            return dataset.getRankingRows(request.card);
+            return dataset.getRankingRows(request.card, request.viewConfig);
         case "metric":
-            return dataset.getMetricCardValue(request.card);
+            return dataset.getMetricCardValue(request.card, request.viewConfig);
         case "prewarm":
             return dataset.prewarm(request.layouts, request.aggressive ?? false);
     }

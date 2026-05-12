@@ -22,13 +22,23 @@ import type { ConflictGridLayoutValue } from "./rowIds";
 export type ConflictGridDatasetRef = {
     datasetKey: string;
     conflictId: string;
-    url: string;
     version: string;
     basePath?: string;
 };
 
+export type ConflictGridStatsMode = "full" | "scoped";
+
+export type ConflictGridScopeEntity = "alliance" | "nation";
+
+export type ConflictGridScopeConfig = {
+    entity: ConflictGridScopeEntity;
+    coalitionEntityIds: [number[], number[]];
+};
+
 export type ConflictGridViewConfig = {
     customColumns: ConflictCustomColumnConfig[];
+    statsMode: ConflictGridStatsMode;
+    scope: ConflictGridScopeConfig | null;
 };
 
 function hashConflictGridViewKey(input: string): string {
@@ -43,10 +53,45 @@ function hashConflictGridViewKey(input: string): string {
 export function normalizeConflictGridViewConfig(
     viewConfig?: ConflictGridViewConfig | null,
 ): ConflictGridViewConfig {
+    const statsMode = viewConfig?.statsMode === "scoped" ? "scoped" : "full";
+    const scope =
+        statsMode === "scoped"
+            ? normalizeConflictGridScopeConfig(viewConfig?.scope ?? null)
+            : null;
+
     return {
         customColumns: sanitizeConflictCustomColumns(
             viewConfig?.customColumns ?? [],
         ),
+        statsMode,
+        scope,
+    };
+}
+
+export function normalizeConflictGridScopeIds(
+    ids: number[] | readonly number[] | null | undefined,
+): number[] {
+    const values = Array.isArray(ids) ? ids : [];
+    const normalized = values
+        .map((value) => Math.trunc(Number(value)))
+        .filter((value) => Number.isFinite(value) && value > 0);
+    normalized.sort((left, right) => left - right);
+    return normalized.filter(
+        (value, index) => index === 0 || normalized[index - 1] !== value,
+    );
+}
+
+export function normalizeConflictGridScopeConfig(
+    scope?: ConflictGridScopeConfig | null,
+): ConflictGridScopeConfig | null {
+    if (!scope) return null;
+    const entity = scope.entity === "nation" ? "nation" : "alliance";
+    return {
+        entity,
+        coalitionEntityIds: [
+            normalizeConflictGridScopeIds(scope.coalitionEntityIds?.[0]),
+            normalizeConflictGridScopeIds(scope.coalitionEntityIds?.[1]),
+        ],
     };
 }
 
@@ -57,8 +102,16 @@ export function getConflictGridViewHash(
     const serialized = serializeConflictCustomColumnsForQuery(
         normalized.customColumns,
     );
-    if (!serialized) return "base";
-    return `cc-${hashConflictGridViewKey(serialized)}`;
+    const scope = normalized.scope == null
+        ? ""
+        : `${normalized.scope.entity}:${normalized.scope.coalitionEntityIds[0].join(".")}|${normalized.scope.coalitionEntityIds[1].join(".")}`;
+    const serializedView = [
+        `stats=${normalized.statsMode}`,
+        `scope=${scope}`,
+        `cc=${serialized ?? ""}`,
+    ].join(";");
+    if (serializedView === "stats=full;scope=;cc=") return "base";
+    return `view-${hashConflictGridViewKey(serializedView)}`;
 }
 
 export type ConflictGridMeta = {
@@ -181,6 +234,7 @@ export type ConflictGridSelectionSnapshotRequest = {
     dataset: ConflictGridDatasetRef;
     layout: ConflictGridLayoutValue;
     selectedRowIds: GridRowId[];
+    viewConfig: ConflictGridViewConfig;
 };
 
 export type ConflictGridRankingRequest = {
@@ -188,6 +242,7 @@ export type ConflictGridRankingRequest = {
     action: "ranking";
     dataset: ConflictGridDatasetRef;
     card: RankingCard;
+    viewConfig: ConflictGridViewConfig;
 };
 
 export type ConflictGridMetricRequest = {
@@ -195,6 +250,7 @@ export type ConflictGridMetricRequest = {
     action: "metric";
     dataset: ConflictGridDatasetRef;
     card: MetricCard;
+    viewConfig: ConflictGridViewConfig;
 };
 
 export type ConflictGridPrewarmRequest = {

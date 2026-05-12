@@ -7,7 +7,6 @@ import type {
     GridSummaryByColumnKey,
 } from "../grid/types";
 import type { MetricCard, RankingCard, ScopeSnapshot } from "../kpi";
-import { getConflictDataUrl } from "../runtime";
 import { requestWorkerRpc } from "../workerRpc";
 import {
     getConflictGridViewHash,
@@ -99,9 +98,16 @@ export type ConflictGridWorkerClient = {
     getSelectionSnapshot: (
         layout: ConflictGridLayoutValue,
         selectedRowIds: GridRowId[],
+        viewConfig?: ConflictGridViewConfig,
     ) => Promise<ScopeSnapshot>;
-    getRankingRows: (card: RankingCard) => Promise<ConflictKpiRankingRow[]>;
-    getMetricCardValue: (card: MetricCard) => Promise<number | null>;
+    getRankingRows: (
+        card: RankingCard,
+        viewConfig?: ConflictGridViewConfig,
+    ) => Promise<ConflictKpiRankingRow[]>;
+    getMetricCardValue: (
+        card: MetricCard,
+        viewConfig?: ConflictGridViewConfig,
+    ) => Promise<number | null>;
     destroy: () => void;
 };
 
@@ -121,7 +127,6 @@ function createDatasetRef(
     return {
         datasetKey: `conflict-grid:${conflictId}:v${String(version)}:base:${basePathScopeKey(normalizedBasePath)}`,
         conflictId,
-        url: getConflictDataUrl(conflictId, version),
         version: String(version),
         basePath: normalizedBasePath,
     };
@@ -487,7 +492,7 @@ export function createConflictGridWorkerClient(options: {
             ensureOwned();
             return handle.prewarm(layouts, aggressive ?? false);
         },
-        getSelectionSnapshot(layout, selectedRowIds) {
+        getSelectionSnapshot(layout, selectedRowIds, viewConfig) {
             ensureOwned();
             return handle.request<ScopeSnapshot, ConflictGridSelectionSnapshotRequest>(
                 {
@@ -495,28 +500,31 @@ export function createConflictGridWorkerClient(options: {
                     dataset: datasetRef,
                     layout,
                     selectedRowIds,
+                    viewConfig: resolveViewConfig(viewConfig),
                 },
                 `conflict grid selection snapshot (${layout})`,
             );
         },
-        getRankingRows(card) {
+        getRankingRows(card, viewConfig) {
             ensureOwned();
             return handle.request<ConflictKpiRankingRow[], ConflictGridRankingRequest>(
                 {
                     action: "ranking",
                     dataset: datasetRef,
                     card,
+                    viewConfig: resolveViewConfig(viewConfig),
                 },
                 "conflict grid ranking KPI",
             );
         },
-        getMetricCardValue(card) {
+        getMetricCardValue(card, viewConfig) {
             ensureOwned();
             return handle.request<number | null, ConflictGridMetricRequest>(
                 {
                     action: "metric",
                     dataset: datasetRef,
                     card,
+                    viewConfig: resolveViewConfig(viewConfig),
                 },
                 "conflict grid metric KPI",
             );

@@ -10,6 +10,11 @@ import {
     serializeConflictCustomColumnsForQuery,
     type ConflictCustomColumnConfig,
 } from "./conflictCustomColumns";
+import {
+    normalizeConflictGridScopeIds,
+    type ConflictGridScopeEntity,
+    type ConflictGridStatsMode,
+} from "./conflictGrid/protocol";
 import { decodeQueryParamValue } from "./queryState";
 
 export type ConflictLayoutQueryDefaults = {
@@ -18,6 +23,9 @@ export type ConflictLayoutQueryDefaults = {
     order: "asc" | "desc";
     columns: string[];
     customColumns: ConflictCustomColumnConfig[];
+    statsMode: ConflictGridStatsMode;
+    scopeEntity: ConflictGridScopeEntity | null;
+    scopedIdsByCoalition: [number[], number[]];
 };
 
 export type ConflictLayoutQueryState = {
@@ -26,6 +34,9 @@ export type ConflictLayoutQueryState = {
     order: "asc" | "desc";
     columns: string[];
     customColumns: ConflictCustomColumnConfig[];
+    statsMode: ConflictGridStatsMode;
+    scopeEntity: ConflictGridScopeEntity | null;
+    scopedIdsByCoalition: [number[], number[]];
 };
 
 const REQUIRED_COLUMNS_BY_LAYOUT: Record<0 | 1 | 2, string[]> = {
@@ -33,6 +44,15 @@ const REQUIRED_COLUMNS_BY_LAYOUT: Record<0 | 1 | 2, string[]> = {
     1: ["name"],
     2: ["alliance", "name"],
 };
+
+function parseScopedIds(value: string | null): number[] {
+    if (!value) return [];
+    return normalizeConflictGridScopeIds(
+        value
+            .split(".")
+            .map((part) => Number(part.trim())),
+    );
+}
 
 export function normalizeConflictLayoutColumns(
     layout: 0 | 1 | 2,
@@ -68,6 +88,16 @@ export function parseConflictLayoutQuery(
     const customColumns = parseConflictCustomColumnsFromQuery(
         decodeQueryParamValue("cc", query.get("cc")),
     );
+    const statsMode = query.get("stats") === "scoped" ? "scoped" : defaults.statsMode;
+    const scopeEntityParam = query.get("scope");
+    const scopeEntity =
+        statsMode !== "scoped"
+            ? null
+            : scopeEntityParam === "nation"
+              ? "nation"
+              : scopeEntityParam === "alliance"
+                ? "alliance"
+                : defaults.scopeEntity;
 
     const columnsParam = query.get("columns");
     const parsedColumns = columnsParam
@@ -94,6 +124,18 @@ export function parseConflictLayoutQuery(
             },
         ),
         customColumns,
+        statsMode,
+        scopeEntity: statsMode === "scoped" ? scopeEntity : null,
+        scopedIdsByCoalition:
+            statsMode === "scoped"
+                ? [
+                    parseScopedIds(query.get("sc0")),
+                    parseScopedIds(query.get("sc1")),
+                ]
+                : [
+                    normalizeConflictGridScopeIds(defaults.scopedIdsByCoalition[0]),
+                    normalizeConflictGridScopeIds(defaults.scopedIdsByCoalition[1]),
+                ],
     };
 }
 
@@ -101,6 +143,8 @@ export function serializeConflictLayoutQuery(
     state: ConflictLayoutQueryState,
     options?: { clearSortAndColumns?: boolean },
 ): Record<string, string | null> {
+    const statsMode = state.statsMode === "scoped" ? "scoped" : "full";
+    const scopeEntity = statsMode === "scoped" ? state.scopeEntity : null;
     return {
         layout: layoutTabFromIndex(state.layout),
         sort: options?.clearSortAndColumns ? null : state.sort,
@@ -109,5 +153,9 @@ export function serializeConflictLayoutQuery(
         cc: options?.clearSortAndColumns
             ? null
             : serializeConflictCustomColumnsForQuery(state.customColumns),
+        stats: statsMode,
+        scope: scopeEntity,
+        sc0: statsMode === "scoped" ? normalizeConflictGridScopeIds(state.scopedIdsByCoalition[0]).join(".") || null : null,
+        sc1: statsMode === "scoped" ? normalizeConflictGridScopeIds(state.scopedIdsByCoalition[1]).join(".") || null : null,
     };
 }

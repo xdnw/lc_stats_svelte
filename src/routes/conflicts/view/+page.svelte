@@ -16,6 +16,7 @@
         CompositeConflictGridSession,
     } from "$lib/compositeConflictGrid/types";
     import { createConflictGridProvider } from "$lib/conflictGrid/conflictGridProvider";
+    import type { ConflictGridScopeConfig } from "$lib/conflictGrid/protocol";
     import DataGrid from "$lib/grid/DataGrid.svelte";
     import {
         parseGridPageSizeQueryState,
@@ -148,6 +149,22 @@
                       },
                   ),
                   getViewConfig: () => ({
+                      ...(() => {
+                          const scope: ConflictGridScopeConfig | null =
+                              layoutState.statsMode === "scoped" && layoutState.scopeEntity
+                                  ? {
+                                      entity: layoutState.scopeEntity,
+                                      coalitionEntityIds: [
+                                          [...layoutState.scopedIdsByCoalition[0]],
+                                          [...layoutState.scopedIdsByCoalition[1]],
+                                      ],
+                                  }
+                                  : null;
+                          return {
+                              statsMode: layoutState.statsMode,
+                              scope,
+                          };
+                      })(),
                       customColumns: getCustomColumnsForGrid(),
                   }),
               });
@@ -218,6 +235,9 @@
             order: "desc",
             columns: [...DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.columns],
             customColumns: [],
+            statsMode: "full",
+            scopeEntity: null,
+            scopedIdsByCoalition: [[], []],
         });
         layoutState = nextLayoutState;
     }
@@ -228,6 +248,10 @@
             sort: DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.sort,
             order: "desc",
             columns: DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.columns.join("."),
+            stats: "full",
+            scope: null,
+            sc0: null,
+            sc1: null,
         };
     }
 

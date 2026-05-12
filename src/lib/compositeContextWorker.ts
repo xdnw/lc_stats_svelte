@@ -1,5 +1,4 @@
 import { incrementPerfCounter, startPerfSpan } from "./perf";
-import { getConflictDataUrl } from "./runtime";
 import { requestWorkerRpc } from "./workerRpc";
 import type {
     CompositeContextWorkerRequest,
@@ -101,10 +100,8 @@ export function resolveCompositeContextInWorker(options: {
     const payload: Omit<FetchAndMergeRequest, "id"> = {
         action: "fetchAndMerge",
         signature: options.signature,
-        conflicts: options.conflictIds.map((id) => ({
-            id,
-            url: getConflictDataUrl(id, options.conflictDataVersion),
-        })),
+        conflicts: options.conflictIds.map((id) => ({ id })),
+        version: options.conflictDataVersion,
         selectedAllianceId: options.selectedAllianceId,
     };
 

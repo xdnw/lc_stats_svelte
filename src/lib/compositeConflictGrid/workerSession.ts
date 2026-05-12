@@ -164,10 +164,7 @@ function createSharedHandle(options: {
                     {
                         action: "resolve",
                         signature: options.signature,
-                        conflicts: createCompositeConflictGridSourceConflicts(
-                            options.conflictIds,
-                            options.version,
-                        ),
+                        conflicts: createCompositeConflictGridSourceConflicts(options.conflictIds),
                         version: options.version,
                     },
                     "composite conflict resolve",

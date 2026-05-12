@@ -379,7 +379,7 @@ export function createConflictGridDataset(options: {
         const config =
             customColumns === normalized.customColumns
                 ? normalized
-                : { customColumns };
+                : { ...normalized, customColumns };
         return {
             config,
             hash: getConflictGridViewHash(config),
@@ -1501,7 +1501,10 @@ export function createConflictGridDataset(options: {
         return getFilteredSortedRows(layout, normalized, view).map((row) => row.id);
     }
 
-    function buildRankingCacheKey(card: RankingCard): string {
+    function buildRankingCacheKey(
+        card: RankingCard,
+        viewConfig?: ConflictGridViewConfig,
+    ): string {
         return JSON.stringify({
             kind: card.kind,
             entity: card.entity,
@@ -1511,10 +1514,14 @@ export function createConflictGridDataset(options: {
             source: card.source,
             snapshot: card.snapshot ?? null,
             aavaSnapshot: card.aavaSnapshot ?? null,
+            view: getConflictGridViewHash(viewConfig),
         });
     }
 
-    function buildMetricCacheKey(card: MetricCard): string {
+    function buildMetricCacheKey(
+        card: MetricCard,
+        viewConfig?: ConflictGridViewConfig,
+    ): string {
         return JSON.stringify({
             kind: card.kind,
             entity: card.entity,
@@ -1525,6 +1532,7 @@ export function createConflictGridDataset(options: {
             source: card.source,
             snapshot: card.snapshot ?? null,
             aavaSnapshot: card.aavaSnapshot ?? null,
+            view: getConflictGridViewHash(viewConfig),
         });
     }
 
@@ -1633,6 +1641,7 @@ export function createConflictGridDataset(options: {
     function getSelectionSnapshot(
         layout: ConflictGridLayoutValue,
         selectedRowIds: GridRowId[],
+        _viewConfig?: ConflictGridViewConfig,
     ): ScopeSnapshot {
         const allianceIds = new Set<number>();
         const nationIds = new Set<number>();
@@ -1648,8 +1657,11 @@ export function createConflictGridDataset(options: {
         return buildSelectionSnapshot(allianceIds, nationIds);
     }
 
-    function getRankingRows(card: RankingCard): ConflictKpiRankingRow[] {
-        const cacheKey = buildRankingCacheKey(card);
+    function getRankingRows(
+        card: RankingCard,
+        viewConfig?: ConflictGridViewConfig,
+    ): ConflictKpiRankingRow[] {
+        const cacheKey = buildRankingCacheKey(card, viewConfig);
         const cached = rankingCache.get(cacheKey);
         if (cached) return cached;
 
@@ -1705,8 +1717,11 @@ export function createConflictGridDataset(options: {
         return rows;
     }
 
-    function getMetricCardValue(card: MetricCard): number | null {
-        const cacheKey = buildMetricCacheKey(card);
+    function getMetricCardValue(
+        card: MetricCard,
+        viewConfig?: ConflictGridViewConfig,
+    ): number | null {
+        const cacheKey = buildMetricCacheKey(card, viewConfig);
         if (metricCardCache.has(cacheKey)) {
             return metricCardCache.get(cacheKey) ?? null;
         }

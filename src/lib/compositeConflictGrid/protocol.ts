@@ -13,7 +13,6 @@ import type { CompositeAllianceOption } from "../compositeConflictSelection";
 
 export type CompositeConflictGridSourceConflict = {
     id: string;
-    url: string;
 };
 
 export type CompositeConflictGridDatasetRef = {

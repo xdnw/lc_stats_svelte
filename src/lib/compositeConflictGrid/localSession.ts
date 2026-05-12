@@ -1,15 +1,14 @@
-import { decompressBson } from "../binary";
 import {
     collectCompositeAllianceCandidates,
     selectDefaultCompositeAllianceId,
     buildNoCommonCompositeAllianceDetails,
     type LoadedCompositeConflict,
 } from "../compositeConflictSelection";
+import { loadConflictSourceOnMainThread } from "../conflictSourceLoader";
 import { createConflictGridDataset } from "../conflictGrid/dataset";
 import type { ConflictGridPrewarmResult } from "../conflictGrid/protocol";
 import type { ConflictGridLayoutValue } from "../conflictGrid/rowIds";
 import { mergeCompositeConflict } from "../compositeMerge";
-import type { Conflict } from "../types";
 import {
     createCompositeConflictGridDatasetRef,
     createCompositeConflictGridSourceConflicts,
@@ -40,10 +39,7 @@ async function loadConflictPayloads(
     version: string,
     maxConcurrency = 4,
 ): Promise<LoadedCompositeResult> {
-    const sourceConflicts = createCompositeConflictGridSourceConflicts(
-        conflictIds,
-        version,
-    );
+    const sourceConflicts = createCompositeConflictGridSourceConflicts(conflictIds);
     const loadedByIndex = new Array<LoadedCompositeConflict | null>(
         sourceConflicts.length,
     ).fill(null);
@@ -58,7 +54,10 @@ async function loadConflictPayloads(
                 index += 1;
                 const conflict = sourceConflicts[current];
                 try {
-                    const payload = (await decompressBson(conflict.url)) as Conflict;
+                    const payload = await loadConflictSourceOnMainThread({
+                        id: conflict.id,
+                        version,
+                    });
                     loadedByIndex[current] = { id: conflict.id, data: payload };
                 } catch {
                     failedByIndex[current] = conflict.id;

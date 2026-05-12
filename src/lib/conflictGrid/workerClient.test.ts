@@ -134,6 +134,8 @@ describe("warmConflictGridWorkerDataset", () => {
         });
 
         const firstView = {
+            statsMode: "full" as const,
+            scope: null,
             customColumns: [
                 sanitizeConflictCustomColumn({
                     kind: "member-rollup",
@@ -150,6 +152,8 @@ describe("warmConflictGridWorkerDataset", () => {
             ],
         };
         const secondView = {
+            statsMode: "full" as const,
+            scope: null,
             customColumns: [
                 sanitizeConflictCustomColumn({
                     kind: "member-rollup",
@@ -178,6 +182,8 @@ describe("warmConflictGridWorkerDataset", () => {
         expect(bootstrapCalls[0]?.[1]).toMatchObject({
             layout: ConflictGridLayout.COALITION,
             viewConfig: {
+                statsMode: "full",
+                scope: null,
                 customColumns: [
                     expect.objectContaining({
                         id: expect.stringMatching(/^cc-/),
@@ -198,6 +204,8 @@ describe("warmConflictGridWorkerDataset", () => {
         expect(bootstrapCalls[1]?.[1]).toMatchObject({
             layout: ConflictGridLayout.COALITION,
             viewConfig: {
+                statsMode: "full",
+                scope: null,
                 customColumns: [
                     expect.objectContaining({
                         id: expect.stringMatching(/^cc-/),

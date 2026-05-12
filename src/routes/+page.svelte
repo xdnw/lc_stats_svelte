@@ -10,7 +10,6 @@
   import multiV2CardUrl from "../../static/images/home/multi-v2.svg";
   import graphCardUrl from "../../static/graph.png";
   import chestCardUrl from "../../static/chest.png";
-  import mediaCardUrl from "../../static/media2.png";
 
   type CardTemplate = {
     ad: boolean;
