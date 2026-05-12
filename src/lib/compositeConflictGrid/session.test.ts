@@ -17,6 +17,7 @@ vi.mock("./workerSession", () => ({
 
 import { createCompositeConflictGridSession } from "./session";
 import { ConflictGridLayout } from "../conflictGrid/rowIds";
+import type { ConflictGridViewConfig } from "../conflictGrid/protocol";
 import type { CompositeConflictGridClient, CompositeConflictGridSession } from "./types";
 
 function createClient(label: string, overrides?: Partial<CompositeConflictGridClient>): CompositeConflictGridClient {
@@ -55,6 +56,20 @@ function createClient(label: string, overrides?: Partial<CompositeConflictGridCl
             metricVectorsWarmed: 0,
             elapsedMs: 0,
         })),
+        scopeWarm: vi.fn(async () => ({
+            datasetKey: `${label}-dataset`,
+            entity: "alliance" as const,
+            supported: true,
+            warmed: true,
+            elapsedMs: 0,
+        })),
+        getSelectionSnapshot: vi.fn(async () => ({
+            allianceIds: [101],
+            nationIds: [],
+            label: `${label} selection`,
+        })),
+        getRankingRows: vi.fn(async () => []),
+        getMetricCardValue: vi.fn(async () => null),
         destroy: vi.fn(),
         ...overrides,
     };
@@ -146,5 +161,68 @@ describe("createCompositeConflictGridSession", () => {
         expect(workerSession.destroy).toHaveBeenCalledOnce();
         expect(workerClient.destroy).toHaveBeenCalledOnce();
         expect(result.datasetKey).toBe("local-dataset");
+    });
+
+    it("forwards viewConfig-aware KPI calls and falls back them to the local session", async () => {
+        const viewConfig: ConflictGridViewConfig = {
+            customColumns: [],
+            statsMode: "scoped",
+            scope: {
+                entity: "alliance",
+                coalitionEntityIds: [[101], [202]],
+            },
+        };
+        const workerClient = createClient("worker", {
+            getSelectionSnapshot: vi.fn(async () => {
+                throw Object.assign(new Error("transport"), { kind: "transport" });
+            }),
+        });
+        const localClient = createClient("local");
+        const workerSession = createSession("worker", {
+            createClient: vi.fn(() => workerClient),
+        });
+        const fallbackSession = createSession("local", {
+            createClient: vi.fn(() => localClient),
+        });
+
+        mocks.createWorkerCompositeConflictGridSession.mockReturnValue(workerSession);
+        mocks.createLocalCompositeConflictGridSession.mockReturnValue(fallbackSession);
+
+        const session = createCompositeConflictGridSession({
+            signature: "sig",
+            conflictIds: ["1", "2"],
+            version: "v1",
+        });
+        const client = session.createClient(1);
+
+        await expect(
+            client.getSelectionSnapshot(
+                ConflictGridLayout.ALLIANCE,
+                [101],
+                viewConfig,
+            ),
+        ).resolves.toEqual({
+            allianceIds: [101],
+            nationIds: [],
+            label: "local selection",
+        });
+        await expect(client.scopeWarm("alliance")).resolves.toMatchObject({
+            entity: "alliance",
+            supported: true,
+        });
+
+        expect(workerSession.destroy).toHaveBeenCalledOnce();
+        expect(workerClient.destroy).toHaveBeenCalledOnce();
+        expect(workerClient.getSelectionSnapshot).toHaveBeenCalledWith(
+            ConflictGridLayout.ALLIANCE,
+            [101],
+            viewConfig,
+        );
+        expect(localClient.getSelectionSnapshot).toHaveBeenCalledWith(
+            ConflictGridLayout.ALLIANCE,
+            [101],
+            viewConfig,
+        );
+        expect(localClient.scopeWarm).toHaveBeenCalledWith("alliance");
     });
 });

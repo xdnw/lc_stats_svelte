@@ -418,6 +418,23 @@ describe("conflictGrid dataset", () => {
             source: "conflict",
         };
         expect(dataset.getMetricCardValue(metricCard)).toBe(60);
+
+        expect(dataset.scopeWarm("alliance")).toMatchObject({
+            datasetKey: "conflict-grid:test:v1",
+            entity: "alliance",
+            supported: true,
+            warmed: true,
+        });
+        expect(dataset.scopeWarm("alliance")).toMatchObject({
+            entity: "alliance",
+            supported: true,
+            warmed: false,
+        });
+        expect(dataset.scopeWarm("nation")).toMatchObject({
+            entity: "nation",
+            supported: false,
+            warmed: false,
+        });
     });
 
     it("builds AAvA alliance links for alliance and nation layouts when route context is available", () => {

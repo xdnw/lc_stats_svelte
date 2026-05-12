@@ -5,7 +5,26 @@ import type {
     ConflictKpiRankingRow,
 } from "./protocol";
 import type { ConflictGridLayoutValue } from "./rowIds";
-import type { ConflictGridWorkerClient } from "./workerClient";
+
+export type ConflictGridKpiClient = {
+    bootstrap: (
+        layout: ConflictGridLayoutValue,
+        viewConfig?: ConflictGridViewConfig,
+    ) => Promise<{ presetMetrics: ConflictGridPresetMetrics }>;
+    getSelectionSnapshot: (
+        layout: ConflictGridLayoutValue,
+        selectedRowIds: Array<string | number>,
+        viewConfig?: ConflictGridViewConfig,
+    ) => Promise<ScopeSnapshot>;
+    getRankingRows: (
+        card: RankingCard,
+        viewConfig?: ConflictGridViewConfig,
+    ) => Promise<ConflictKpiRankingRow[]>;
+    getMetricCardValue: (
+        card: MetricCard,
+        viewConfig?: ConflictGridViewConfig,
+    ) => Promise<number | null>;
+};
 
 export type ConflictKpiProvider = {
     getPresetMetrics: () => Promise<ConflictGridPresetMetrics>;
@@ -18,7 +37,7 @@ export type ConflictKpiProvider = {
 };
 
 export function createConflictKpiProvider(options: {
-    client: ConflictGridWorkerClient;
+    client: ConflictGridKpiClient;
     bootstrapLayout: ConflictGridLayoutValue;
     getViewConfig?: (() => ConflictGridViewConfig | null | undefined) | undefined;
 }): ConflictKpiProvider {

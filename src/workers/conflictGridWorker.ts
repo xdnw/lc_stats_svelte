@@ -132,6 +132,8 @@ async function handleRequest(request: ConflictGridWorkerRequest): Promise<unknow
             return dataset.getMetricCardValue(request.card, request.viewConfig);
         case "prewarm":
             return dataset.prewarm(request.layouts, request.aggressive ?? false);
+        case "scopeWarm":
+            return dataset.scopeWarm(request.entity);
     }
 }
 

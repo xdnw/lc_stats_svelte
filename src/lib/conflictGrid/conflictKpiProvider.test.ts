@@ -32,6 +32,13 @@ function createClient(): ConflictGridWorkerClient {
             metricVectorsWarmed: 0,
             elapsedMs: 0,
         })),
+        scopeWarm: vi.fn(async () => ({
+            datasetKey: "conflict-grid:fixture-conflict:v1",
+            entity: "alliance" as const,
+            supported: true,
+            warmed: true,
+            elapsedMs: 0,
+        })),
         getSelectionSnapshot: vi.fn(async () => ({
             allianceIds: [],
             nationIds: [],

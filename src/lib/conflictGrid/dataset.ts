@@ -1,4 +1,9 @@
-import { buildAavaSelectionRows } from "../aavaSelection";
+import {
+    buildAavaSelectionRowsFromSource,
+    getAavaSelectionSource,
+    type AavaSelectionSnapshot,
+    type AavaSelectionSource,
+} from "../aavaSelection";
 import {
     getOrderedColumns,
     getVisibleColumns,
@@ -50,6 +55,8 @@ import type {
     ConflictGridMeta,
     ConflictGridPrewarmResult,
     ConflictGridPresetMetrics,
+    ConflictGridScopeEntity,
+    ConflictGridScopeWarmResult,
     ConflictKpiRankingRow,
     ConflictGridViewConfig,
 } from "./protocol";
@@ -337,6 +344,8 @@ export function createConflictGridDataset(options: {
     const rankingCache = new Map<string, ConflictKpiRankingRow[]>();
     const metricCardCache = new Map<string, number | null>();
     let customMembershipIndexes: ConflictCustomMembershipIndexes | null = null;
+    let scopedAllianceSource: AavaSelectionSource | null = null;
+    let scopedAllianceHeaderSet: Set<string> | null = null;
 
     data.coalitions.forEach((coalition) => {
         coalition.alliance_ids.forEach((allianceId, index) => {
@@ -365,6 +374,26 @@ export function createConflictGridDataset(options: {
             metricEligible: column.metricEligible,
             ...overrides,
         };
+    }
+
+    function getScopedAllianceSource(): AavaSelectionSource {
+        if (scopedAllianceSource) {
+            return scopedAllianceSource;
+        }
+        scopedAllianceSource = getAavaSelectionSource(data);
+        return scopedAllianceSource;
+    }
+
+    function ensureScopedAllianceHeaderSet(): Set<string> {
+        if (scopedAllianceHeaderSet) {
+            return scopedAllianceHeaderSet;
+        }
+        scopedAllianceHeaderSet = new Set(getScopedAllianceSource().headers);
+        return scopedAllianceHeaderSet;
+    }
+
+    function buildAavaRows(snapshot: AavaSelectionSnapshot) {
+        return buildAavaSelectionRowsFromSource(getScopedAllianceSource(), snapshot);
     }
 
     function resolveView(
@@ -1588,6 +1617,33 @@ export function createConflictGridDataset(options: {
         };
     }
 
+    function scopeWarm(
+        entity: ConflictGridScopeEntity,
+    ): ConflictGridScopeWarmResult {
+        const startedAt = nowMs();
+
+        if (entity !== "alliance") {
+            return {
+                datasetKey,
+                entity,
+                supported: false,
+                warmed: false,
+                elapsedMs: roundElapsedMs(startedAt),
+            };
+        }
+
+        const warmedNow = scopedAllianceSource == null || scopedAllianceHeaderSet == null;
+        void ensureScopedAllianceHeaderSet();
+
+        return {
+            datasetKey,
+            entity,
+            supported: true,
+            warmed: warmedNow,
+            elapsedMs: roundElapsedMs(startedAt),
+        };
+    }
+
     function exportRows(
         layout: ConflictGridLayoutValue,
         state: GridQueryState,
@@ -1668,7 +1724,7 @@ export function createConflictGridDataset(options: {
         let rows: ConflictKpiRankingRow[];
         if (card.source === "aava") {
             if (!card.aavaSnapshot || card.entity !== "alliance") return [];
-            rows = buildAavaSelectionRows(data, card.aavaSnapshot)
+            rows = buildAavaRows(card.aavaSnapshot)
                 .map((row) => ({
                     label: row.alliance[0],
                     allianceId: row.alliance[1],
@@ -1729,7 +1785,7 @@ export function createConflictGridDataset(options: {
         let value: number | null;
         if (card.source === "aava") {
             if (!card.aavaSnapshot || card.entity !== "alliance") return null;
-            const rows = buildAavaSelectionRows(data, card.aavaSnapshot);
+            const rows = buildAavaRows(card.aavaSnapshot);
             if (rows.length === 0) return null;
             const values = rows.map((row) => numericValue(row[card.metric as keyof typeof row]));
 
@@ -1816,6 +1872,7 @@ export function createConflictGridDataset(options: {
         creationMs,
         bootstrap,
         prewarm,
+        scopeWarm,
         query,
         querySummary,
         getRowDetails,

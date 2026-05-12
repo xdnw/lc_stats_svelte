@@ -7,7 +7,15 @@ import type {
     GridSummaryByColumnKey,
 } from "../grid/types";
 import type { CompositeMergeDiagnostics } from "../compositeMerge";
-import type { ConflictGridBootstrapPayload, ConflictGridPrewarmResult } from "../conflictGrid/protocol";
+import type { MetricCard, RankingCard, ScopeSnapshot } from "../kpi";
+import type {
+    ConflictGridBootstrapPayload,
+    ConflictGridPrewarmResult,
+    ConflictGridScopeEntity,
+    ConflictGridScopeWarmResult,
+    ConflictGridViewConfig,
+    ConflictKpiRankingRow,
+} from "../conflictGrid/protocol";
 import type { ConflictGridLayoutValue } from "../conflictGrid/rowIds";
 import type { CompositeAllianceOption } from "../compositeConflictSelection";
 
@@ -56,6 +64,7 @@ export type CompositeConflictGridBootstrapRequest = {
     action: "bootstrap";
     dataset: CompositeConflictGridDatasetRef;
     layout: ConflictGridLayoutValue;
+    viewConfig: ConflictGridViewConfig;
 };
 
 export type CompositeConflictGridTableQueryRequest = {
@@ -64,6 +73,7 @@ export type CompositeConflictGridTableQueryRequest = {
     dataset: CompositeConflictGridDatasetRef;
     layout: ConflictGridLayoutValue;
     state: GridQueryState;
+    viewConfig: ConflictGridViewConfig;
 };
 
 export type CompositeConflictGridSummaryQueryRequest = {
@@ -72,6 +82,7 @@ export type CompositeConflictGridSummaryQueryRequest = {
     dataset: CompositeConflictGridDatasetRef;
     layout: ConflictGridLayoutValue;
     state: GridQueryState;
+    viewConfig: ConflictGridViewConfig;
 };
 
 export type CompositeConflictGridRowDetailsRequest = {
@@ -81,6 +92,7 @@ export type CompositeConflictGridRowDetailsRequest = {
     layout: ConflictGridLayoutValue;
     rowId: GridRowId;
     state: GridQueryState;
+    viewConfig: ConflictGridViewConfig;
 };
 
 export type CompositeConflictGridFilteredRowIdsRequest = {
@@ -89,6 +101,7 @@ export type CompositeConflictGridFilteredRowIdsRequest = {
     dataset: CompositeConflictGridDatasetRef;
     layout: ConflictGridLayoutValue;
     state: GridQueryState;
+    viewConfig: ConflictGridViewConfig;
 };
 
 export type CompositeConflictGridExportRequest = {
@@ -97,6 +110,32 @@ export type CompositeConflictGridExportRequest = {
     dataset: CompositeConflictGridDatasetRef;
     layout: ConflictGridLayoutValue;
     state: GridQueryState;
+    viewConfig: ConflictGridViewConfig;
+};
+
+export type CompositeConflictGridSelectionSnapshotRequest = {
+    id: number;
+    action: "selectionSnapshot";
+    dataset: CompositeConflictGridDatasetRef;
+    layout: ConflictGridLayoutValue;
+    selectedRowIds: GridRowId[];
+    viewConfig: ConflictGridViewConfig;
+};
+
+export type CompositeConflictGridRankingRequest = {
+    id: number;
+    action: "ranking";
+    dataset: CompositeConflictGridDatasetRef;
+    card: RankingCard;
+    viewConfig: ConflictGridViewConfig;
+};
+
+export type CompositeConflictGridMetricRequest = {
+    id: number;
+    action: "metric";
+    dataset: CompositeConflictGridDatasetRef;
+    card: MetricCard;
+    viewConfig: ConflictGridViewConfig;
 };
 
 export type CompositeConflictGridPrewarmRequest = {
@@ -107,6 +146,13 @@ export type CompositeConflictGridPrewarmRequest = {
     aggressive?: boolean;
 };
 
+export type CompositeConflictGridScopeWarmRequest = {
+    id: number;
+    action: "scopeWarm";
+    dataset: CompositeConflictGridDatasetRef;
+    entity: ConflictGridScopeEntity;
+};
+
 export type CompositeConflictGridWorkerRequest =
     | CompositeConflictGridResolveRequest
     | CompositeConflictGridBootstrapRequest
@@ -115,7 +161,11 @@ export type CompositeConflictGridWorkerRequest =
     | CompositeConflictGridRowDetailsRequest
     | CompositeConflictGridFilteredRowIdsRequest
     | CompositeConflictGridExportRequest
-    | CompositeConflictGridPrewarmRequest;
+    | CompositeConflictGridSelectionSnapshotRequest
+    | CompositeConflictGridRankingRequest
+    | CompositeConflictGridMetricRequest
+    | CompositeConflictGridPrewarmRequest
+    | CompositeConflictGridScopeWarmRequest;
 
 export type CompositeConflictGridWorkerSuccessMap = {
     resolve: CompositeConflictGridResolveResult;
@@ -125,5 +175,9 @@ export type CompositeConflictGridWorkerSuccessMap = {
     rowDetails: GridPageRow | null;
     filteredRowIds: GridRowId[];
     export: GridExportResult;
+    selectionSnapshot: ScopeSnapshot;
+    ranking: ConflictKpiRankingRow[];
+    metric: number | null;
     prewarm: ConflictGridPrewarmResult;
+    scopeWarm: ConflictGridScopeWarmResult;
 };

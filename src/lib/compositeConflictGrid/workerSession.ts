@@ -5,7 +5,15 @@ import type {
     GridRowId,
     GridSummaryByColumnKey,
 } from "../grid/types";
-import type { ConflictGridPrewarmResult } from "../conflictGrid/protocol";
+import type { ScopeSnapshot } from "../kpi";
+import {
+    getConflictGridViewHash,
+    normalizeConflictGridViewConfig,
+    type ConflictGridPrewarmResult,
+    type ConflictGridScopeWarmResult,
+    type ConflictGridViewConfig,
+    type ConflictKpiRankingRow,
+} from "../conflictGrid/protocol";
 import type { ConflictGridLayoutValue } from "../conflictGrid/rowIds";
 import { requestWorkerRpc } from "../workerRpc";
 import type { WorkerRpcError } from "../workerRpc";
@@ -19,10 +27,14 @@ import type {
     CompositeConflictGridDatasetRef,
     CompositeConflictGridExportRequest,
     CompositeConflictGridFilteredRowIdsRequest,
+    CompositeConflictGridMetricRequest,
     CompositeConflictGridPrewarmRequest,
     CompositeConflictGridResolveRequest,
     CompositeConflictGridResolveResult,
+    CompositeConflictGridRankingRequest,
     CompositeConflictGridRowDetailsRequest,
+    CompositeConflictGridScopeWarmRequest,
+    CompositeConflictGridSelectionSnapshotRequest,
     CompositeConflictGridSummaryQueryRequest,
     CompositeConflictGridTableQueryRequest,
 } from "./protocol";
@@ -43,6 +55,7 @@ type SharedCompositeGridHandle = {
     bootstrap: (
         datasetRef: CompositeConflictGridDatasetRef,
         layout: ConflictGridLayoutValue,
+        viewConfig: ConflictGridViewConfig,
     ) => Promise<CompositeConflictGridBootstrapPayload>;
     request: <Result, Request extends { id: number }>(
         payload: Omit<Request, "id">,
@@ -67,6 +80,12 @@ function createWorkerUnavailableError(): WorkerAwareError {
     ) as WorkerAwareError;
     error.kind = "worker-unavailable";
     return error;
+}
+
+function resolveViewConfig(
+    viewConfig?: ConflictGridViewConfig | null,
+): ConflictGridViewConfig {
+    return normalizeConflictGridViewConfig(viewConfig);
 }
 
 function createSharedHandle(options: {
@@ -176,8 +195,8 @@ function createSharedHandle(options: {
             }
             return resolvePromise;
         },
-        bootstrap(datasetRef, layout) {
-            const bootstrapKey = `${datasetRef.datasetKey}|${layout}`;
+        bootstrap(datasetRef, layout, viewConfig) {
+            const bootstrapKey = `${datasetRef.datasetKey}|${layout}|${getConflictGridViewHash(viewConfig)}`;
             const cached = bootstrapByLayout.get(bootstrapKey);
             if (cached) return cached;
 
@@ -189,6 +208,7 @@ function createSharedHandle(options: {
                     action: "bootstrap",
                     dataset: datasetRef,
                     layout,
+                    viewConfig,
                 },
                 `composite conflict bootstrap (${layout})`,
                 60_000,
@@ -254,11 +274,15 @@ export function createWorkerCompositeConflictGridSession(options: {
         return {
             conflictId: options.signature,
             datasetRef,
-            bootstrap(layout) {
+            bootstrap(layout, viewConfig) {
                 ensureClientOwned();
-                return handle.bootstrap(datasetRef, layout);
+                return handle.bootstrap(
+                    datasetRef,
+                    layout,
+                    resolveViewConfig(viewConfig),
+                );
             },
-            query(layout, state) {
+            query(layout, state, viewConfig) {
                 ensureClientOwned();
                 return handle.request<GridPageResult, CompositeConflictGridTableQueryRequest>(
                     {
@@ -266,11 +290,12 @@ export function createWorkerCompositeConflictGridSession(options: {
                         dataset: datasetRef,
                         layout,
                         state,
+                        viewConfig: resolveViewConfig(viewConfig),
                     },
                     `composite conflict query (${layout})`,
                 );
             },
-            querySummary(layout, state) {
+            querySummary(layout, state, viewConfig) {
                 ensureClientOwned();
                 return handle.request<
                     GridSummaryByColumnKey,
@@ -281,11 +306,12 @@ export function createWorkerCompositeConflictGridSession(options: {
                         dataset: datasetRef,
                         layout,
                         state,
+                        viewConfig: resolveViewConfig(viewConfig),
                     },
                     `composite conflict summary (${layout})`,
                 );
             },
-            getRowDetails(layout, rowId, state) {
+            getRowDetails(layout, rowId, state, viewConfig) {
                 ensureClientOwned();
                 return handle.request<
                     GridPageRow | null,
@@ -297,11 +323,12 @@ export function createWorkerCompositeConflictGridSession(options: {
                         layout,
                         rowId,
                         state,
+                        viewConfig: resolveViewConfig(viewConfig),
                     },
                     `composite conflict row details (${layout})`,
                 );
             },
-            getFilteredRowIds(layout, state) {
+            getFilteredRowIds(layout, state, viewConfig) {
                 ensureClientOwned();
                 return handle.request<
                     GridRowId[],
@@ -312,11 +339,12 @@ export function createWorkerCompositeConflictGridSession(options: {
                         dataset: datasetRef,
                         layout,
                         state,
+                        viewConfig: resolveViewConfig(viewConfig),
                     },
                     `composite conflict filtered row ids (${layout})`,
                 );
             },
-            exportRows(layout, state) {
+            exportRows(layout, state, viewConfig) {
                 ensureClientOwned();
                 return handle.request<
                     GridExportResult,
@@ -327,6 +355,7 @@ export function createWorkerCompositeConflictGridSession(options: {
                         dataset: datasetRef,
                         layout,
                         state,
+                        viewConfig: resolveViewConfig(viewConfig),
                     },
                     `composite conflict export (${layout})`,
                     60_000,
@@ -346,6 +375,63 @@ export function createWorkerCompositeConflictGridSession(options: {
                     },
                     "composite conflict prewarm",
                     60_000,
+                );
+            },
+            scopeWarm(entity) {
+                ensureClientOwned();
+                return handle.request<
+                    ConflictGridScopeWarmResult,
+                    CompositeConflictGridScopeWarmRequest
+                >(
+                    {
+                        action: "scopeWarm",
+                        dataset: datasetRef,
+                        entity,
+                    },
+                    `composite conflict scope warm (${entity})`,
+                );
+            },
+            getSelectionSnapshot(layout, selectedRowIds, viewConfig) {
+                ensureClientOwned();
+                return handle.request<
+                    ScopeSnapshot,
+                    CompositeConflictGridSelectionSnapshotRequest
+                >(
+                    {
+                        action: "selectionSnapshot",
+                        dataset: datasetRef,
+                        layout,
+                        selectedRowIds,
+                        viewConfig: resolveViewConfig(viewConfig),
+                    },
+                    `composite conflict selection snapshot (${layout})`,
+                );
+            },
+            getRankingRows(card, viewConfig) {
+                ensureClientOwned();
+                return handle.request<
+                    ConflictKpiRankingRow[],
+                    CompositeConflictGridRankingRequest
+                >(
+                    {
+                        action: "ranking",
+                        dataset: datasetRef,
+                        card,
+                        viewConfig: resolveViewConfig(viewConfig),
+                    },
+                    "composite conflict ranking KPI",
+                );
+            },
+            getMetricCardValue(card, viewConfig) {
+                ensureClientOwned();
+                return handle.request<number | null, CompositeConflictGridMetricRequest>(
+                    {
+                        action: "metric",
+                        dataset: datasetRef,
+                        card,
+                        viewConfig: resolveViewConfig(viewConfig),
+                    },
+                    "composite conflict metric KPI",
                 );
             },
             destroy() {

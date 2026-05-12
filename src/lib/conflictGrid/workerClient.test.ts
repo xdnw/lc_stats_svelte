@@ -20,7 +20,7 @@ describe("warmConflictGridWorkerDataset", () => {
         requestWorkerRpc.mockImplementation(
             async (
                 _worker: Worker,
-                payload: { action: string; layout?: number },
+                payload: { action: string; layout?: number; entity?: "alliance" | "nation" },
             ) => {
                 if (payload.action === "bootstrap") {
                     return {
@@ -63,6 +63,16 @@ describe("warmConflictGridWorkerDataset", () => {
                         warmedLayouts: [0],
                         metricVectorsWarmed: 3,
                         elapsedMs: 12,
+                    };
+                }
+
+                if (payload.action === "scopeWarm") {
+                    return {
+                        datasetKey: "conflict-grid:123:v1",
+                        entity: payload.entity,
+                        supported: payload.entity === "alliance",
+                        warmed: true,
+                        elapsedMs: 1,
                     };
                 }
 
@@ -223,5 +233,31 @@ describe("warmConflictGridWorkerDataset", () => {
                 ],
             },
         });
+    });
+
+    it("sends scope warms through the worker client without touching layout bootstrap caches", async () => {
+        const workerClient = await import("./workerClient");
+
+        const client = workerClient.createConflictGridWorkerClient({
+            conflictId: "123",
+            version: "v1",
+        });
+
+        await expect(client.scopeWarm("alliance")).resolves.toMatchObject({
+            entity: "alliance",
+            supported: true,
+            warmed: true,
+        });
+
+        const scopeWarmCalls = requestWorkerRpc.mock.calls.filter(
+            ([, payload]) => payload.action === "scopeWarm",
+        );
+        const bootstrapCalls = requestWorkerRpc.mock.calls.filter(
+            ([, payload]) => payload.action === "bootstrap",
+        );
+
+        expect(scopeWarmCalls).toHaveLength(1);
+        expect(scopeWarmCalls[0]?.[1]).toMatchObject({ action: "scopeWarm", entity: "alliance" });
+        expect(bootstrapCalls).toHaveLength(0);
     });
 });

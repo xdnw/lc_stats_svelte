@@ -165,6 +165,14 @@ export type ConflictGridPrewarmResult = {
     elapsedMs: number;
 };
 
+export type ConflictGridScopeWarmResult = {
+    datasetKey: string;
+    entity: ConflictGridScopeEntity;
+    supported: boolean;
+    warmed: boolean;
+    elapsedMs: number;
+};
+
 export type ConflictKpiRankingRow = {
     label: string;
     nationId?: number;
@@ -261,6 +269,13 @@ export type ConflictGridPrewarmRequest = {
     aggressive?: boolean;
 };
 
+export type ConflictGridScopeWarmRequest = {
+    id: number;
+    action: "scopeWarm";
+    dataset: ConflictGridDatasetRef;
+    entity: ConflictGridScopeEntity;
+};
+
 export type ConflictGridReleaseRequest = {
     id: number;
     action: "release";
@@ -278,6 +293,7 @@ export type ConflictGridWorkerRequest =
     | ConflictGridRankingRequest
     | ConflictGridMetricRequest
     | ConflictGridPrewarmRequest
+    | ConflictGridScopeWarmRequest
     | ConflictGridReleaseRequest;
 
 export type ConflictGridWorkerSuccessMap = {
@@ -291,5 +307,6 @@ export type ConflictGridWorkerSuccessMap = {
     ranking: ConflictKpiRankingRow[];
     metric: number | null;
     prewarm: ConflictGridPrewarmResult;
+    scopeWarm: ConflictGridScopeWarmResult;
     release: { released: boolean };
 };

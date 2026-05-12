@@ -84,35 +84,57 @@ export function createCompositeConflictGridSession(options: {
             get datasetRef() {
                 return activeClient.datasetRef;
             },
-            bootstrap(layout) {
-                return withClientFallback((client) => client.bootstrap(layout));
-            },
-            query(layout, state) {
-                return withClientFallback((client) => client.query(layout, state));
-            },
-            querySummary(layout, state) {
+            bootstrap(layout, viewConfig) {
                 return withClientFallback((client) =>
-                    client.querySummary(layout, state),
+                    client.bootstrap(layout, viewConfig),
                 );
             },
-            getRowDetails(layout, rowId, state) {
+            query(layout, state, viewConfig) {
                 return withClientFallback((client) =>
-                    client.getRowDetails(layout, rowId, state),
+                    client.query(layout, state, viewConfig),
                 );
             },
-            getFilteredRowIds(layout, state) {
+            querySummary(layout, state, viewConfig) {
                 return withClientFallback((client) =>
-                    client.getFilteredRowIds(layout, state),
+                    client.querySummary(layout, state, viewConfig),
                 );
             },
-            exportRows(layout, state) {
+            getRowDetails(layout, rowId, state, viewConfig) {
                 return withClientFallback((client) =>
-                    client.exportRows(layout, state),
+                    client.getRowDetails(layout, rowId, state, viewConfig),
+                );
+            },
+            getFilteredRowIds(layout, state, viewConfig) {
+                return withClientFallback((client) =>
+                    client.getFilteredRowIds(layout, state, viewConfig),
+                );
+            },
+            exportRows(layout, state, viewConfig) {
+                return withClientFallback((client) =>
+                    client.exportRows(layout, state, viewConfig),
                 );
             },
             prewarmLayouts(layouts, aggressive) {
                 return withClientFallback((client) =>
                     client.prewarmLayouts(layouts, aggressive),
+                );
+            },
+            scopeWarm(entity) {
+                return withClientFallback((client) => client.scopeWarm(entity));
+            },
+            getSelectionSnapshot(layout, selectedRowIds, viewConfig) {
+                return withClientFallback((client) =>
+                    client.getSelectionSnapshot(layout, selectedRowIds, viewConfig),
+                );
+            },
+            getRankingRows(card, viewConfig) {
+                return withClientFallback((client) =>
+                    client.getRankingRows(card, viewConfig),
+                );
+            },
+            getMetricCardValue(card, viewConfig) {
+                return withClientFallback((client) =>
+                    client.getMetricCardValue(card, viewConfig),
                 );
             },
             destroy() {

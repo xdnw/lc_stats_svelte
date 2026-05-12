@@ -24,6 +24,9 @@ import type {
     ConflictGridRankingRequest,
     ConflictGridRowDetailsRequest,
     ConflictGridSelectionSnapshotRequest,
+    ConflictGridScopeEntity,
+    ConflictGridScopeWarmRequest,
+    ConflictGridScopeWarmResult,
     ConflictGridSummaryQueryRequest,
     ConflictGridTableQueryRequest,
     ConflictGridViewConfig,
@@ -95,6 +98,9 @@ export type ConflictGridWorkerClient = {
         layouts?: ConflictGridLayoutValue[],
         aggressive?: boolean,
     ) => Promise<ConflictGridPrewarmResult>;
+    scopeWarm: (
+        entity: ConflictGridScopeEntity,
+    ) => Promise<ConflictGridScopeWarmResult>;
     getSelectionSnapshot: (
         layout: ConflictGridLayoutValue,
         selectedRowIds: GridRowId[],
@@ -491,6 +497,17 @@ export function createConflictGridWorkerClient(options: {
         prewarmLayouts(layouts, aggressive) {
             ensureOwned();
             return handle.prewarm(layouts, aggressive ?? false);
+        },
+        scopeWarm(entity) {
+            ensureOwned();
+            return handle.request<ConflictGridScopeWarmResult, ConflictGridScopeWarmRequest>(
+                {
+                    action: "scopeWarm",
+                    dataset: datasetRef,
+                    entity,
+                },
+                `conflict grid scope warm (${entity})`,
+            );
         },
         getSelectionSnapshot(layout, selectedRowIds, viewConfig) {
             ensureOwned();

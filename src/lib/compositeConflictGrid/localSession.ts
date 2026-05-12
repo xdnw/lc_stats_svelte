@@ -6,7 +6,15 @@ import {
 } from "../compositeConflictSelection";
 import { loadConflictSourceOnMainThread } from "../conflictSourceLoader";
 import { createConflictGridDataset } from "../conflictGrid/dataset";
-import type { ConflictGridPrewarmResult } from "../conflictGrid/protocol";
+import {
+    getConflictGridViewHash,
+    normalizeConflictGridViewConfig,
+    type ConflictGridPrewarmResult,
+    type ConflictGridScopeWarmResult,
+    type ConflictGridViewConfig,
+    type ConflictKpiRankingRow,
+} from "../conflictGrid/protocol";
+import type { ScopeSnapshot } from "../kpi";
 import type { ConflictGridLayoutValue } from "../conflictGrid/rowIds";
 import { mergeCompositeConflict } from "../compositeMerge";
 import {
@@ -105,12 +113,22 @@ function resolveCompositeOptions(options: {
     };
 }
 
+function resolveViewConfig(
+    viewConfig?: ConflictGridViewConfig | null,
+): ConflictGridViewConfig {
+    return normalizeConflictGridViewConfig(viewConfig);
+}
+
 function createBootstrapPayload(options: {
     datasetRef: CompositeConflictGridDatasetRef;
     layout: ConflictGridLayoutValue;
+    viewConfig: Parameters<EnsuredDataset["dataset"]["bootstrap"]>[1];
     ensured: EnsuredDataset;
 }): CompositeConflictGridBootstrapPayload {
-    const bootstrap = options.ensured.dataset.bootstrap(options.layout);
+    const bootstrap = options.ensured.dataset.bootstrap(
+        options.layout,
+        options.viewConfig,
+    );
     return {
         ...bootstrap,
         datasetKey: options.datasetRef.datasetKey,
@@ -233,9 +251,11 @@ export function createLocalCompositeConflictGridSession(options: {
 
         async function bootstrap(
             layout: ConflictGridLayoutValue,
+            viewConfig?: ConflictGridViewConfig,
         ): Promise<CompositeConflictGridBootstrapPayload> {
             ensureOwned();
-            const bootstrapKey = `${datasetRef.datasetKey}|${layout}`;
+            const normalizedView = resolveViewConfig(viewConfig);
+            const bootstrapKey = `${datasetRef.datasetKey}|${layout}|${getConflictGridViewHash(normalizedView)}`;
             const cached = bootstrapByLayout.get(bootstrapKey);
             if (cached) return cached;
 
@@ -245,6 +265,7 @@ export function createLocalCompositeConflictGridSession(options: {
                     const payload = createBootstrapPayload({
                         datasetRef,
                         layout,
+                        viewConfig: normalizedView,
                         ensured,
                     });
                     if (!isNew) {
@@ -273,29 +294,52 @@ export function createLocalCompositeConflictGridSession(options: {
             conflictId: options.signature,
             datasetRef,
             bootstrap,
-            async query(layout, state) {
+            async query(layout, state, viewConfig) {
                 const dataset = await getDataset();
-                return dataset.query(layout, state);
+                return dataset.query(layout, state, resolveViewConfig(viewConfig));
             },
-            async querySummary(layout, state) {
+            async querySummary(layout, state, viewConfig) {
                 const dataset = await getDataset();
-                return dataset.querySummary(layout, state);
+                return dataset.querySummary(layout, state, resolveViewConfig(viewConfig));
             },
-            async getRowDetails(layout, rowId, state) {
+            async getRowDetails(layout, rowId, state, viewConfig) {
                 const dataset = await getDataset();
-                return dataset.getRowDetails(layout, rowId, state);
+                return dataset.getRowDetails(layout, rowId, state, resolveViewConfig(viewConfig));
             },
-            async getFilteredRowIds(layout, state) {
+            async getFilteredRowIds(layout, state, viewConfig) {
                 const dataset = await getDataset();
-                return dataset.getFilteredRowIds(layout, state);
+                return dataset.getFilteredRowIds(layout, state, resolveViewConfig(viewConfig));
             },
-            async exportRows(layout, state) {
+            async exportRows(layout, state, viewConfig) {
                 const dataset = await getDataset();
-                return dataset.exportRows(layout, state);
+                return dataset.exportRows(layout, state, resolveViewConfig(viewConfig));
             },
             async prewarmLayouts(layouts, aggressive) {
                 const dataset = await getDataset();
                 return dataset.prewarm(layouts, aggressive ?? false) as ConflictGridPrewarmResult;
+            },
+            async scopeWarm(entity) {
+                const dataset = await getDataset();
+                return dataset.scopeWarm(entity) as ConflictGridScopeWarmResult;
+            },
+            async getSelectionSnapshot(layout, selectedRowIds, viewConfig) {
+                const dataset = await getDataset();
+                return dataset.getSelectionSnapshot(
+                    layout,
+                    selectedRowIds,
+                    resolveViewConfig(viewConfig),
+                ) as ScopeSnapshot;
+            },
+            async getRankingRows(card, viewConfig) {
+                const dataset = await getDataset();
+                return dataset.getRankingRows(
+                    card,
+                    resolveViewConfig(viewConfig),
+                ) as ConflictKpiRankingRow[];
+            },
+            async getMetricCardValue(card, viewConfig) {
+                const dataset = await getDataset();
+                return dataset.getMetricCardValue(card, resolveViewConfig(viewConfig));
             },
             destroy() {
                 released = true;

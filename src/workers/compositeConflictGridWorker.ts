@@ -219,9 +219,13 @@ async function ensureDataset(
 function createBootstrapPayload(options: {
     datasetRef: CompositeConflictGridDatasetRef;
     layout: ConflictGridLayoutValue;
+    viewConfig: Parameters<ConflictGridDataset["bootstrap"]>[1];
     ensured: EnsuredDataset;
 }): CompositeConflictGridBootstrapPayload {
-    const bootstrap = options.ensured.dataset.bootstrap(options.layout);
+    const bootstrap = options.ensured.dataset.bootstrap(
+        options.layout,
+        options.viewConfig,
+    );
     return {
         ...bootstrap,
         datasetKey: options.datasetRef.datasetKey,
@@ -248,6 +252,7 @@ async function handleRequest(
             const payload = createBootstrapPayload({
                 datasetRef: request.dataset,
                 layout: request.layout,
+                viewConfig: request.viewConfig,
                 ensured,
             });
             if (ensured.createdNow) {
@@ -261,12 +266,20 @@ async function handleRequest(
         case "tableQuery": {
             const ensured = await ensureDataset(request.dataset);
             ensured.createdNow = false;
-            return ensured.dataset.query(request.layout, request.state);
+            return ensured.dataset.query(
+                request.layout,
+                request.state,
+                request.viewConfig,
+            );
         }
         case "summaryQuery": {
             const ensured = await ensureDataset(request.dataset);
             ensured.createdNow = false;
-            return ensured.dataset.querySummary(request.layout, request.state);
+            return ensured.dataset.querySummary(
+                request.layout,
+                request.state,
+                request.viewConfig,
+            );
         }
         case "rowDetails": {
             const ensured = await ensureDataset(request.dataset);
@@ -275,22 +288,55 @@ async function handleRequest(
                 request.layout,
                 request.rowId,
                 request.state,
+                request.viewConfig,
             );
         }
         case "filteredRowIds": {
             const ensured = await ensureDataset(request.dataset);
             ensured.createdNow = false;
-            return ensured.dataset.getFilteredRowIds(request.layout, request.state);
+            return ensured.dataset.getFilteredRowIds(
+                request.layout,
+                request.state,
+                request.viewConfig,
+            );
         }
         case "export": {
             const ensured = await ensureDataset(request.dataset);
             ensured.createdNow = false;
-            return ensured.dataset.exportRows(request.layout, request.state);
+            return ensured.dataset.exportRows(
+                request.layout,
+                request.state,
+                request.viewConfig,
+            );
+        }
+        case "selectionSnapshot": {
+            const ensured = await ensureDataset(request.dataset);
+            ensured.createdNow = false;
+            return ensured.dataset.getSelectionSnapshot(
+                request.layout,
+                request.selectedRowIds,
+                request.viewConfig,
+            );
+        }
+        case "ranking": {
+            const ensured = await ensureDataset(request.dataset);
+            ensured.createdNow = false;
+            return ensured.dataset.getRankingRows(request.card, request.viewConfig);
+        }
+        case "metric": {
+            const ensured = await ensureDataset(request.dataset);
+            ensured.createdNow = false;
+            return ensured.dataset.getMetricCardValue(request.card, request.viewConfig);
         }
         case "prewarm": {
             const ensured = await ensureDataset(request.dataset);
             ensured.createdNow = false;
             return ensured.dataset.prewarm(request.layouts, request.aggressive ?? false);
+        }
+        case "scopeWarm": {
+            const ensured = await ensureDataset(request.dataset);
+            ensured.createdNow = false;
+            return ensured.dataset.scopeWarm(request.entity);
         }
     }
 }

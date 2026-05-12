@@ -116,6 +116,13 @@ function createWorkerClient(
             metricVectorsWarmed: 0,
             elapsedMs: 0,
         }),
+        scopeWarm: async () => ({
+            datasetKey: "conflict-grid:fixture-conflict:v1",
+            entity: "alliance" as const,
+            supported: true,
+            warmed: true,
+            elapsedMs: 0,
+        }),
         getSelectionSnapshot: async () => ({
             allianceIds: [],
             nationIds: [],
