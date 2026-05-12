@@ -6,8 +6,10 @@
     import { onDestroy, onMount } from "svelte";
     import Breadcrumbs from "../../../components/Breadcrumbs.svelte";
     import ColumnPresetManager from "../../../components/ColumnPresetManager.svelte";
+    import ConflictKpiSection from "../../../components/ConflictKpiSection.svelte";
     import ConflictTableShell from "../../../components/ConflictTableShell.svelte";
     import Progress from "../../../components/Progress.svelte";
+    import { getAavaMetricLabel } from "$lib/aava";
     import { appConfig as config } from "$lib/appConfig";
     import { createCompositeConflictGridSession } from "$lib/compositeConflictGrid/session";
     import type {
@@ -18,7 +20,16 @@
         ConflictCustomColumnConfig,
         ConflictCustomMetricOption,
     } from "$lib/conflictCustomColumns";
+    import { createConflictKpiPresentation } from "$lib/conflictKpiPresentation";
+    import type { ConflictKpiContext } from "$lib/conflictKpiTypes";
+    import { createConflictKpiWidgetActions } from "$lib/conflictKpiWidgetActions";
     import { createConflictGridProvider } from "$lib/conflictGrid/conflictGridProvider";
+    import type { ConflictKpiProvider } from "$lib/conflictGrid/conflictKpiProvider";
+    import type {
+        ConflictGridMeta,
+        ConflictGridPresetMetrics,
+        ConflictKpiRankingRow,
+    } from "$lib/conflictGrid/protocol";
     import DataGrid from "$lib/grid/DataGrid.svelte";
     import {
         parseGridPageSizeQueryState,
@@ -47,11 +58,26 @@
         layoutTabFromIndex,
     } from "$lib/conflictTabs";
     import type { ColumnPreset } from "$lib/columnPresets";
+    import {
+        formatAllianceName,
+        formatDuration,
+        formatNationName,
+    } from "$lib/formatting";
     import type {
         GridBootstrapResult,
         GridPageSize,
         GridQueryState,
     } from "$lib/grid/types";
+    import {
+        makeKpiId,
+        type ConflictKPIWidget,
+        type MetricCard,
+        type PresetCard,
+        type PresetCardKey,
+        type RankingCard,
+        type WidgetEntity,
+        type WidgetScope,
+    } from "$lib/kpi";
     import { yieldToMain } from "$lib/misc";
     import {
         CONFLICT_TABLE_LAYOUT_PRESETS,
@@ -73,11 +99,31 @@
         getConflictTableCustomColumnsForGrid,
         parseConflictTableRouteState,
     } from "$lib/conflictTableRouteState";
+    import {
+        DEFAULT_KPI_WIDGETS,
+        PRESET_CARD_DESCRIPTIONS,
+        PRESET_CARD_LABELS,
+        buildSelectionSnapshot as buildSelectionSnapshotFromState,
+        formatKpiNumber,
+        hasSelectionForScope as hasSelectionForScopeFromState,
+        kpiAddReasonForScope as kpiAddReasonForScopeFromState,
+        loadCompositeSharedKpiWidgets,
+        parseKpiWidgetsFromUrl as parseKpiWidgetsFromUrlWithId,
+        persistCompositeSharedKpiWidgets,
+        sanitizeKpiWidgets,
+        scopeLabel as scopeLabelFromState,
+        serializeKpiWidgetsForUrl as serializeKpiWidgetsForUrlWithId,
+        splitKpiWidgets,
+        stripWidgetIds,
+    } from "$lib/conflictKpiState";
 
     type ConflictCustomColumnModalComponent =
         typeof import("../../../components/ConflictCustomColumnModal.svelte").default;
+    type KpiBuilderModalComponent =
+        typeof import("../../../components/KpiBuilderModal.svelte").default;
     type ConflictCustomColumnAuthoringModule =
         typeof import("$lib/conflictCustomColumnAuthoring");
+    type KPIWidget = ConflictKPIWidget;
 
     const Layout = {
         COALITION: 0,
@@ -110,16 +156,22 @@
 
     let compositeGridSession: CompositeConflictGridSession | null = null;
     let compositeGridClient: CompositeConflictGridClient | null = null;
+    let compositeConflictKpiProvider: ConflictKpiProvider | null = null;
     let compositeGridProvider = null;
     let compositeGridPageSizePreference: GridPageSize | null = null;
     let compositeGridInitialState: Partial<GridQueryState> | null = null;
     let compositeGridResetVersion = 0;
     let mergeDiagnostics: CompositeMergeDiagnostics | null = null;
     let mergeRequestId = 0;
+    let compositeConflictMeta: ConflictGridMeta | null = null;
+    let compositePresetMetrics: ConflictGridPresetMetrics | null = null;
     let customMetricSourceColumns: Array<{ key: string; title: string }> = [];
     let customMetricOptions: ConflictCustomMetricOption[] = [];
     let customMetricKeys: string[] = [];
+    let metricTitleByKey: Record<string, string> = {};
+    let metricsOptions: string[] = [];
     let conflictCustomColumnModalComponent: ConflictCustomColumnModalComponent | null = null;
+    let kpiBuilderModalComponent: KpiBuilderModalComponent | null = null;
     let buildConflictCustomMetricOptions:
         | ConflictCustomColumnAuthoringModule["buildConflictCustomMetricOptions"]
         | null = null;
@@ -130,12 +182,54 @@
         | ConflictCustomColumnAuthoringModule["deleteConflictCustomColumnState"]
         | null = null;
     let showConflictCustomColumnModal = false;
+    let showKpiBuilderModal = false;
     let conflictCustomColumnModalLoadPromise: Promise<void> | null = null;
     let conflictCustomColumnAuthoringLoadPromise: Promise<void> | null = null;
+    let kpiBuilderModalLoadPromise: Promise<void> | null = null;
+    let kpiChromeLoadPromise: Promise<void> | null = null;
+
+    let tableReady = false;
+    let presetKpiReady = false;
+    let secondaryReady = false;
+    let secondaryKpiReady = false;
+    let kpiCollapsed = false;
+    let kpiChromeScheduled = false;
+    let draggingWidgetId: string | null = null;
+    let kpiWidgets: KPIWidget[] = [...DEFAULT_KPI_WIDGETS];
+    let presetCards: PresetCard[] = [];
+    let rankingCards: RankingCard[] = [];
+    let metricCards: MetricCard[] = [];
+    let rankingRowsByWidgetId: Record<string, ConflictKpiRankingRow[] | undefined> = {};
+    let metricValuesByWidgetId: Record<string, number | null | undefined> = {};
+    let selectedAllianceIdsForKpi = new Set<number>();
+    let selectedNationIdsForKpi = new Set<number>();
+    let selectedSnapshotLabel = "No selection";
+    let latestSelectionToken = 0;
+    let latestSecondaryToken = 0;
+    let lastSelectionKey = "";
+    let lastSecondaryDependencyKey = "";
+    let selectedCompositeGridRowIds: Array<string | number> = [];
+
+    let rankingEntityToAdd: WidgetEntity = "nation";
+    let rankingMetricToAdd = "net:damage";
+    let rankingScopeToAdd: WidgetScope = "all";
+    let rankingLimitToAdd = 10;
+    let metricEntityToAdd: WidgetEntity = "nation";
+    let metricMetricToAdd = "net:damage";
+    let metricScopeToAdd: WidgetScope = "all";
+    let metricAggToAdd: "sum" | "avg" = "sum";
+    let metricNormalizeByToAdd = "";
+
+    const kpiWidgetSignatureCache = new WeakMap<ConflictKPIWidget[], string>();
+    const defaultKpiWidgetSignature = JSON.stringify(
+        stripWidgetIds(DEFAULT_KPI_WIDGETS),
+    );
 
     let layoutState = createDefaultConflictTableLayoutState();
     let selectedLayoutPresetKey: string | null = DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET_KEY;
     let lastParsedUrlSearch = "";
+    const compositeKpiCollapseStorageKey = () =>
+        `lc_stats:conflicts:${data.signature}:kpi-collapsed`;
 
     $: compositeTabCapabilities = {
         aava: mergeDiagnostics ? mergeDiagnostics.aavaCapable : true,
@@ -163,6 +257,13 @@
         }
     }
 
+    $: {
+        const split = splitKpiWidgets(kpiWidgets);
+        presetCards = split.presetCards;
+        rankingCards = split.rankingCards;
+        metricCards = split.metricCards;
+    }
+
     $: compositeGridProvider =
         compositeGridClient == null
             ? null
@@ -180,12 +281,64 @@
                           customColumnIds: getConflictTableActiveCustomColumnIds(layoutState),
                       },
                   ),
-                  getViewConfig: () =>
-                      buildConflictTableViewConfig({
-                          layoutState,
-                          customColumnsForGrid: getConflictTableCustomColumnsForGrid(layoutState),
-                      }),
+                  getViewConfig: () => getCompositeGridViewConfig(),
               });
+
+    $: durationSoFar = compositeConflictMeta
+        ? formatDuration(
+              Math.max(
+                  0,
+                  Math.round(
+                      ((compositeConflictMeta.end === -1 ? Date.now() : compositeConflictMeta.end) -
+                          compositeConflictMeta.start) /
+                          1000,
+                  ),
+              ),
+          )
+        : "N/A";
+
+    $: if (!tableReady || !compositeConflictKpiProvider) {
+        lastSecondaryDependencyKey = "";
+    } else {
+        const nextDependencyKey = `${getKpiWidgetSignature(kpiWidgets)}::${selectionDependencyKey()}::${data.signature}`;
+        if (nextDependencyKey !== lastSecondaryDependencyKey) {
+            lastSecondaryDependencyKey = nextDependencyKey;
+            void hydrateSecondaryWidgets();
+        }
+    }
+
+    function getCompositeGridViewConfig() {
+        return buildConflictTableViewConfig({
+            layoutState,
+            customColumnsForGrid: getConflictTableCustomColumnsForGrid(layoutState),
+        });
+    }
+
+    function updateSecondaryReady(): void {
+        secondaryReady = tableReady && secondaryKpiReady;
+    }
+
+    function clearSelectionSnapshot(): void {
+        latestSelectionToken += 1;
+        lastSelectionKey = "";
+        selectedAllianceIdsForKpi = new Set<number>();
+        selectedNationIdsForKpi = new Set<number>();
+        selectedSnapshotLabel = "No selection";
+    }
+
+    function clearCompositeKpiHydrationState(): void {
+        tableReady = false;
+        presetKpiReady = false;
+        secondaryReady = false;
+        secondaryKpiReady = false;
+        kpiChromeScheduled = false;
+        rankingRowsByWidgetId = {};
+        metricValuesByWidgetId = {};
+        selectedCompositeGridRowIds = [];
+        clearSelectionSnapshot();
+        lastSecondaryDependencyKey = "";
+        latestSecondaryToken += 1;
+    }
 
     function scopedStorageKey(aid: number | null): string {
         return getScopedPageStorageKey(
@@ -223,14 +376,37 @@
     function syncMetricOptions(columns: Array<{
         key: string;
         title: string;
+        metricEligible?: boolean;
     }>): void {
+        const labels: Record<string, string> = {};
+        columns.forEach((column) => {
+            labels[column.key] = column.title;
+        });
+        metricTitleByKey = labels;
         customMetricSourceColumns = columns.map(({ key, title }) => ({ key, title }));
         syncConflictCustomMetricOptions();
+
+        const nextMetricOptions = columns
+            .filter((column) => column.metricEligible === true)
+            .map((column) => column.key);
+        metricsOptions = nextMetricOptions;
+
+        const fallbackMetric = nextMetricOptions[0] ?? "net:damage";
+        if (!nextMetricOptions.includes(rankingMetricToAdd)) {
+            rankingMetricToAdd = fallbackMetric;
+        }
+        if (!nextMetricOptions.includes(metricMetricToAdd)) {
+            metricMetricToAdd = fallbackMetric;
+        }
+        if (metricNormalizeByToAdd && !nextMetricOptions.includes(metricNormalizeByToAdd)) {
+            metricNormalizeByToAdd = "";
+        }
     }
 
     function resetCompositeGridState(): void {
         compositeGridInitialState = buildCompositeGridInitialState();
         compositeGridResetVersion += 1;
+        clearCompositeKpiHydrationState();
     }
 
     function parseLayoutFromQuery(query: URLSearchParams): void {
@@ -247,6 +423,7 @@
             scope: null,
             sc0: null,
             sc1: null,
+            kpiw: serializeKpiWidgetsForUrlWithId(DEFAULT_KPI_WIDGETS, makeKpiId),
         };
     }
 
@@ -255,28 +432,35 @@
         return scopedStorageKey(selectedAllianceId);
     }
 
-    function syncQueryAndStorage(replace = true): void {
+    type SyncCompositeUrlStateOptions = {
+        includeKpi?: boolean;
+        replace?: boolean;
+    };
+
+    function syncQueryAndStorage(options: SyncCompositeUrlStateOptions = {}): void {
         const ids = encodeCompositeSelectionIds(data.conflictIds);
         const serializedLayout = serializeConflictLayoutQuery(layoutState);
-        setQueryParams(
-            {
-                ids,
-                aid: selectedAllianceId,
-                grid: serializeGridPageSizeQueryState(compositeGridPageSizePreference),
-                ...serializedLayout,
-            },
-            {
-                replace,
-                defaults: queryDefaults(),
-            },
-        );
+        const values: Record<string, string | number | boolean | null | undefined> = {
+            ids,
+            aid: selectedAllianceId,
+            grid: serializeGridPageSizeQueryState(compositeGridPageSizePreference),
+            ...serializedLayout,
+        };
+        if (options.includeKpi) {
+            values.kpiw = serializeKpiWidgetsForUrlWithId(kpiWidgets, makeKpiId);
+        }
+
+        setQueryParams(values, {
+            replace: options.replace ?? true,
+            defaults: queryDefaults(),
+        });
         saveCurrentQueryParams(scopedStorageKey(selectedAllianceId));
     }
 
     function handleLayoutSelect(layout: number): void {
         layoutState = applyConflictTableLayoutSelection(layoutState, layout);
         resetCompositeGridState();
-        syncQueryAndStorage(true);
+        syncQueryAndStorage({ replace: true });
     }
 
     function applyLayoutPresetKey(key: string): void {
@@ -293,7 +477,7 @@
         layoutState = nextState;
         selectedLayoutPresetKey = key;
         resetCompositeGridState();
-        syncQueryAndStorage(true);
+        syncQueryAndStorage({ replace: true });
     }
 
     function handleColumnPresetLoad(preset: ColumnPreset): void {
@@ -302,17 +486,190 @@
             preset,
         });
 
+        let includeKpi = false;
+
+        if (preset.kpiConfig) {
+            applyAndPersistKpiConfig(preset.kpiConfig);
+            includeKpi = true;
+        } else if (Array.isArray(preset.kpis) && preset.kpis.length > 0) {
+            const keys = preset.kpis
+                .filter((key: string) => key in PRESET_CARD_LABELS)
+                .map((key: string) => key as PresetCardKey);
+            if (keys.length > 0) {
+                replaceWithPresetCards(keys);
+                includeKpi = true;
+            }
+        }
+
         layoutState = nextState;
         selectedLayoutPresetKey = detectConflictTableLayoutPresetKey(layoutState);
         resetCompositeGridState();
 
         if (changed) {
-            syncQueryAndStorage(true);
+            syncQueryAndStorage({ replace: true, includeKpi });
         }
     }
 
     function prepareShareLink(): void {
-        syncQueryAndStorage(true);
+        syncQueryAndStorage({ replace: true, includeKpi: true });
+    }
+
+    function saveKpiConfig(): void {
+        persistCompositeSharedKpiWidgets(data.signature, kpiWidgets);
+    }
+
+    function applyKpiConfig(config: unknown): void {
+        if (!config || typeof config !== "object") return;
+        const parsed = sanitizeKpiWidgets(
+            (config as { widgets?: unknown }).widgets,
+            makeKpiId,
+        );
+        if (parsed.length > 0) {
+            kpiWidgets = parsed;
+        }
+    }
+
+    function applyAndPersistKpiConfig(config: unknown): void {
+        applyKpiConfig(config);
+        saveKpiConfig();
+    }
+
+    function replaceWithPresetCards(keys: PresetCardKey[]): void {
+        if (keys.length === 0) return;
+        kpiWidgets = keys.map((key) => ({
+            id: makeKpiId("preset"),
+            kind: "preset",
+            key,
+        }));
+        saveKpiConfig();
+    }
+
+    function loadKpiWidgets(signature: string, query: URLSearchParams): void {
+        const stored = loadCompositeSharedKpiWidgets(signature, makeKpiId);
+        kpiWidgets = stored ?? [...DEFAULT_KPI_WIDGETS];
+
+        const decodedWidgets = decodeQueryParamValue("kpiw", query.get("kpiw"));
+        if (!decodedWidgets) return;
+
+        try {
+            const parsed = parseKpiWidgetsFromUrlWithId(decodedWidgets, makeKpiId);
+            if (parsed.length > 0) {
+                kpiWidgets = parsed;
+            }
+        } catch (error) {
+            console.warn("Failed to parse composite KPI widgets from URL", error);
+        }
+    }
+
+    async function ensureKpiProviderLoaded(): Promise<void> {
+        if (compositeConflictKpiProvider) {
+            return;
+        }
+
+        if (!kpiChromeLoadPromise) {
+            const client = compositeGridClient;
+            kpiChromeLoadPromise = import("$lib/conflictGrid/conflictKpiProvider")
+                .then((conflictKpiProviderModule) => {
+                    if (
+                        compositeConflictKpiProvider == null &&
+                        client != null &&
+                        client === compositeGridClient
+                    ) {
+                        compositeConflictKpiProvider =
+                            conflictKpiProviderModule.createConflictKpiProvider({
+                                client,
+                                bootstrapLayout: layoutState.layout,
+                                getViewConfig: getCompositeGridViewConfig,
+                            });
+
+                        if (selectedCompositeGridRowIds.length > 0) {
+                            void resolveSelectionSnapshot(selectedCompositeGridRowIds);
+                        }
+                    }
+                })
+                .catch((error) => {
+                    console.warn("Failed to load composite KPI provider", error);
+                })
+                .finally(() => {
+                    kpiChromeLoadPromise = null;
+                });
+        }
+
+        await kpiChromeLoadPromise;
+    }
+
+    async function ensureKpiBuilderModalLoaded(): Promise<void> {
+        if (kpiBuilderModalComponent) {
+            return;
+        }
+
+        if (!kpiBuilderModalLoadPromise) {
+            kpiBuilderModalLoadPromise = import("../../../components/KpiBuilderModal.svelte")
+                .then((module) => {
+                    kpiBuilderModalComponent = module.default;
+                })
+                .catch((error) => {
+                    console.warn("Failed to load composite KPI builder modal", error);
+                })
+                .finally(() => {
+                    kpiBuilderModalLoadPromise = null;
+                });
+        }
+
+        await kpiBuilderModalLoadPromise;
+    }
+
+    function openKpiBuilderModal(): void {
+        void Promise.all([
+            ensureKpiProviderLoaded(),
+            ensureKpiBuilderModalLoaded(),
+        ]).then(() => {
+            showKpiBuilderModal = true;
+        });
+    }
+
+    function closeKpiBuilderModal(): void {
+        showKpiBuilderModal = false;
+    }
+
+    function startWidgetDrag(widgetId: string): void {
+        draggingWidgetId = widgetId;
+    }
+
+    function endWidgetDrag(): void {
+        draggingWidgetId = null;
+    }
+
+    function dropWidgetOn(targetWidgetId: string): void {
+        if (!draggingWidgetId || draggingWidgetId === targetWidgetId) {
+            draggingWidgetId = null;
+            return;
+        }
+
+        const targetIndex = kpiWidgets.findIndex((widget) => widget.id === targetWidgetId);
+        if (targetIndex === -1) {
+            draggingWidgetId = null;
+            return;
+        }
+
+        kpiWidgetActions.moveWidgetToIndex(draggingWidgetId, targetIndex);
+        draggingWidgetId = null;
+    }
+
+    function toggleKpiCollapsed(): void {
+        const nextCollapsed = !kpiCollapsed;
+        kpiCollapsed = nextCollapsed;
+        localStorage.setItem(compositeKpiCollapseStorageKey(), nextCollapsed ? "1" : "0");
+        if (!nextCollapsed) {
+            void ensureKpiProviderLoaded();
+        }
+    }
+
+    function showKpi(): void {
+        if (!kpiCollapsed) return;
+        kpiCollapsed = false;
+        localStorage.setItem(compositeKpiCollapseStorageKey(), "0");
+        void ensureKpiProviderLoaded();
     }
 
     async function ensureConflictCustomColumnModalLoaded(): Promise<void> {
@@ -423,7 +780,7 @@
         layoutState.customColumns = nextState.customColumns;
         selectedLayoutPresetKey = detectConflictTableLayoutPresetKey(layoutState);
         resetCompositeGridState();
-        syncQueryAndStorage(true);
+        syncQueryAndStorage({ replace: true });
     }
 
     async function handleConflictCustomColumnDelete(
@@ -449,8 +806,150 @@
         layoutState.customColumns = nextState.customColumns;
         selectedLayoutPresetKey = detectConflictTableLayoutPresetKey(layoutState);
         resetCompositeGridState();
-        syncQueryAndStorage(true);
+        syncQueryAndStorage({ replace: true });
     }
+
+    function metricLabel(metric: string): string {
+        return kpiPresentation.metricLabel(metric);
+    }
+
+    function metricDescription(metric: string): string {
+        return kpiPresentation.metricDescription(metric);
+    }
+
+    function widgetManagerLabel(widget: ConflictKPIWidget): string {
+        return kpiPresentation.widgetManagerLabel(widget);
+    }
+
+    function widgetScopeLabel(widget: ConflictKPIWidget): string {
+        return kpiPresentation.widgetScopeLabel(widget);
+    }
+
+    function applySelectionSnapshot(snapshot: {
+        allianceIds: number[];
+        nationIds: number[];
+        label: string;
+    }): void {
+        selectedAllianceIdsForKpi = new Set(snapshot.allianceIds);
+        selectedNationIdsForKpi = new Set(snapshot.nationIds);
+        selectedSnapshotLabel = snapshot.label;
+    }
+
+    function selectionDependencyKey(): string {
+        const allianceIds = [...selectedAllianceIdsForKpi]
+            .sort((left, right) => left - right)
+            .join(",");
+        const nationIds = [...selectedNationIdsForKpi]
+            .sort((left, right) => left - right)
+            .join(",");
+        return `a:${allianceIds}|n:${nationIds}|l:${selectedSnapshotLabel}`;
+    }
+
+    function getKpiWidgetSignature(widgets: ConflictKPIWidget[]): string {
+        const cached = kpiWidgetSignatureCache.get(widgets);
+        if (cached != null) {
+            return cached;
+        }
+
+        const signature = JSON.stringify(stripWidgetIds(widgets));
+        kpiWidgetSignatureCache.set(widgets, signature);
+        return signature;
+    }
+
+    async function hydrateSecondaryWidgets(): Promise<void> {
+        if (!tableReady || !compositeConflictKpiProvider) return;
+        const kpiProvider = compositeConflictKpiProvider;
+        const token = ++latestSecondaryToken;
+        const secondaryWidgets = kpiWidgets.filter(
+            (widget) => widget.kind === "ranking" || widget.kind === "metric",
+        );
+
+        rankingRowsByWidgetId = {};
+        metricValuesByWidgetId = {};
+
+        if (secondaryWidgets.length === 0) {
+            secondaryKpiReady = true;
+            updateSecondaryReady();
+            return;
+        }
+
+        secondaryKpiReady = false;
+        updateSecondaryReady();
+
+        try {
+            const nextRankingRows: Record<string, ConflictKpiRankingRow[]> = {};
+            const nextMetricValues: Record<string, number | null> = {};
+
+            await Promise.all(
+                secondaryWidgets.map(async (widget) => {
+                    if (widget.kind === "ranking") {
+                        nextRankingRows[widget.id] = await kpiProvider.getRankingRows(widget);
+                        return;
+                    }
+                    nextMetricValues[widget.id] = await kpiProvider.getMetricCardValue(widget);
+                }),
+            );
+
+            if (token !== latestSecondaryToken) return;
+            rankingRowsByWidgetId = nextRankingRows;
+            metricValuesByWidgetId = nextMetricValues;
+        } catch (error) {
+            if (token !== latestSecondaryToken) return;
+            console.warn("Failed to hydrate composite secondary KPI widgets", error);
+        }
+
+        if (token !== latestSecondaryToken) return;
+        secondaryKpiReady = true;
+        updateSecondaryReady();
+    }
+
+    const conflictKpiContext: ConflictKpiContext = {
+        data: {
+            getRawData: () => null,
+            getEntityTable: () => null,
+            getNamesByAllianceId: () => ({}),
+            formatAllianceName,
+            formatNationName,
+        },
+        widgets: {
+            getWidgets: () => kpiWidgets,
+            setWidgets: (widgets) => {
+                kpiWidgets = widgets;
+            },
+            persistWidgets: (widgets) => {
+                persistCompositeSharedKpiWidgets(data.signature, widgets);
+            },
+            makeId: makeKpiId,
+        },
+        selection: {
+            hasSelectionForScope: (scope) =>
+                hasSelectionForScopeFromState(
+                    scope,
+                    selectedAllianceIdsForKpi,
+                    selectedNationIdsForKpi,
+                ),
+            buildSelectionSnapshot: () =>
+                buildSelectionSnapshotFromState(
+                    selectedAllianceIdsForKpi,
+                    selectedNationIdsForKpi,
+                ),
+            scopeLabel: (scope, snapshot) =>
+                scopeLabelFromState(scope, snapshot),
+        },
+        presentation: {
+            presetCardLabels: PRESET_CARD_LABELS,
+            trimHeader: (metric) => metricTitleByKey[metric] ?? metric,
+            getAavaMetricLabel,
+        },
+    };
+
+    const kpiWidgetActions = createConflictKpiWidgetActions({
+        context: conflictKpiContext,
+    });
+
+    const kpiPresentation = createConflictKpiPresentation({
+        context: conflictKpiContext,
+    });
 
     function openWarningsModal(): void {
         if (mergeWarnings.length === 0) return;
@@ -495,6 +994,7 @@
     function destroyCompositeClient(): void {
         compositeGridClient?.destroy();
         compositeGridClient = null;
+        compositeConflictKpiProvider = null;
     }
 
     function destroyCompositeSession(): void {
@@ -506,7 +1006,10 @@
         destroyCompositeClient();
         mergeDiagnostics = null;
         mergeWarnings = [];
+        compositeConflictMeta = null;
+        compositePresetMetrics = null;
         clearLoadError();
+        clearCompositeKpiHydrationState();
 
         const selectedAid = selectedAllianceId;
         const session = compositeGridSession;
@@ -552,9 +1055,12 @@
             mergeWarnings = [...payload.composite.warnings];
             resolvedConflictIds = [...payload.composite.resolvedConflictIds];
             failedConflictIds = [...payload.composite.failedConflictIds];
+            compositeConflictMeta = payload.meta;
+            compositePresetMetrics = payload.presetMetrics;
+            syncMetricOptions(payload.grid.columns);
             clearLoadError();
             if (syncQuery) {
-                syncQueryAndStorage(true);
+                syncQueryAndStorage({ replace: true });
             }
             void prewarmCompositeSecondaryLayouts(
                 client,
@@ -584,6 +1090,8 @@
     function resetCompositeView(): void {
         layoutState = createDefaultConflictTableLayoutState();
         selectedLayoutPresetKey = DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET_KEY;
+        kpiWidgets = [...DEFAULT_KPI_WIDGETS];
+        saveKpiConfig();
 
         selectedAllianceId = defaultAllianceId ?? allianceOptions[0]?.id ?? selectedAllianceId;
         selectedAllianceIdValue = selectedAllianceId == null ? "" : String(selectedAllianceId);
@@ -593,8 +1101,12 @@
     }
 
     const isResetDirty = () => {
+        const currentWidgets = getKpiWidgetSignature(kpiWidgets);
         return (
-            !isConflictTableDefaultPresetState(layoutState) ||
+            !(
+                isConflictTableDefaultPresetState(layoutState) &&
+                currentWidgets === defaultKpiWidgetSignature
+            ) ||
             selectedAllianceId !== defaultAllianceId ||
             compositeGridPageSizePreference != null
         );
@@ -619,7 +1131,7 @@
         }
 
         compositeGridPageSizePreference = result.nextPageSizePreference;
-        syncQueryAndStorage(true);
+        syncQueryAndStorage({ replace: true });
     }
 
     function handleCompositeGridReady(
@@ -628,15 +1140,75 @@
         syncMetricOptions(event.detail.bootstrap.columns);
     }
 
+    function handleCompositeGridQueryResult(): void {
+        const isFirstUsableTable = !tableReady;
+        tableReady = true;
+        presetKpiReady = compositePresetMetrics != null;
+        updateSecondaryReady();
+
+        if (isFirstUsableTable && !kpiChromeScheduled && !kpiCollapsed) {
+            kpiChromeScheduled = true;
+            queueMicrotask(() => {
+                void ensureKpiProviderLoaded();
+            });
+        }
+    }
+
+    async function resolveSelectionSnapshot(
+        rowIds: Array<string | number>,
+    ): Promise<void> {
+        if (!compositeConflictKpiProvider || rowIds.length === 0) {
+            clearSelectionSnapshot();
+            return;
+        }
+
+        const token = ++latestSelectionToken;
+        try {
+            const snapshot = await compositeConflictKpiProvider.getSelectionSnapshot(
+                layoutState.layout,
+                rowIds,
+            );
+            if (token !== latestSelectionToken) return;
+            applySelectionSnapshot(snapshot);
+        } catch (error) {
+            if (token !== latestSelectionToken) return;
+            console.warn("Failed to resolve composite KPI selection snapshot", error);
+            clearSelectionSnapshot();
+        }
+    }
+
+    function handleCompositeGridSelectionChange(
+        event: CustomEvent<{ selectedRowIds: Array<string | number> }>,
+    ): void {
+        const rowIds = event.detail.selectedRowIds;
+        selectedCompositeGridRowIds = [...rowIds];
+        const nextKey = rowIds.join("|");
+        if (nextKey === lastSelectionKey) return;
+        lastSelectionKey = nextKey;
+
+        if (rowIds.length === 0) {
+            clearSelectionSnapshot();
+            return;
+        }
+
+        if (!compositeConflictKpiProvider) {
+            return;
+        }
+
+        void resolveSelectionSnapshot(rowIds);
+    }
+
     onMount(() => {
+        kpiCollapsed = localStorage.getItem(compositeKpiCollapseStorageKey()) === "1";
         applySavedQueryParamsIfMissing(
-            ["aid", "layout", "sort", "order", "columns", "cc", "grid"],
+            ["aid", "layout", "sort", "order", "columns", "cc", "kpiw", "grid"],
             ["ids"],
             scopedStorageKey(data.selectedAllianceId),
         );
 
         const query = getCurrentQueryParams();
         parseLayoutFromQuery(query);
+        loadKpiWidgets(data.signature, query);
         compositeGridPageSizePreference = parseGridPageSizeQueryState(
             decodeQueryParamValue("grid", query.get("grid")),
         );
@@ -790,8 +1362,13 @@
                 currentCustomColumns={layoutState.customColumns}
                 currentSort={layoutState.sort}
                 currentOrder={layoutState.order}
-                currentKpis={[]}
-                currentKpiConfig={null}
+                currentKpis={presetCards.map((card) => card.key)}
+                currentKpiConfig={{
+                    widgets: kpiWidgets,
+                    presetCards,
+                    rankingCards,
+                    metricCards,
+                }}
                 columnPresetStorageKey={currentCompositeStorageKey()}
                 onColumnPresetLoad={handleColumnPresetLoad}
                 onReset={resetCompositeView}
@@ -813,8 +1390,50 @@
                 onGridReady={handleCompositeGridReady}
                 onGridColumnAction={openConflictCustomColumnModal}
                 onGridStateChange={handleCompositeGridStateChange}
+                onGridSelectionChange={handleCompositeGridSelectionChange}
+                onGridQueryResult={handleCompositeGridQueryResult}
             >
+                <svelte:fragment slot="toolbar-items">
+                    {#if kpiCollapsed}
+                        <li>
+                            <button class="btn ux-btn btn-sm" on:click={showKpi}>Show KPI</button>
+                        </li>
+                    {/if}
+
+                    <li class="ms-auto">
+                        <button class="btn ux-btn btn-sm" on:click={openKpiBuilderModal}
+                            >KPI Builder</button
+                        >
+                    </li>
+                </svelte:fragment>
+
                 <svelte:fragment slot="beforeGrid">
+                    <ConflictKpiSection
+                        visible={!kpiCollapsed}
+                        presetReady={presetKpiReady}
+                        {kpiWidgets}
+                        {draggingWidgetId}
+                        {durationSoFar}
+                        warsTracked={compositePresetMetrics?.warsTracked ?? null}
+                        totalDamage={compositePresetMetrics?.totalDamage ?? null}
+                        damageGap={compositePresetMetrics?.damageGap ?? null}
+                        leadingCoalition={compositePresetMetrics?.leadingCoalition ?? null}
+                        coalitionSummary={compositePresetMetrics?.coalitionSummary ?? null}
+                        offWarsPerNationStats={compositePresetMetrics?.offWarsPerNationStats ?? null}
+                        {secondaryReady}
+                        {rankingRowsByWidgetId}
+                        {metricValuesByWidgetId}
+                        {formatKpiNumber}
+                        {metricLabel}
+                        {widgetScopeLabel}
+                        {getAavaMetricLabel}
+                        on:toggleCollapse={toggleKpiCollapsed}
+                        on:startDrag={(event) => startWidgetDrag(event.detail.id)}
+                        on:endDrag={endWidgetDrag}
+                        on:dropOn={(event) => dropWidgetOn(event.detail.id)}
+                        on:removeWidget={(event) => kpiWidgetActions.removeWidget(event.detail.id)}
+                    />
+
                     {#if mergeWarnings.length > 0}
                         <div class="alert alert-warning py-2 mt-2">
                             <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
@@ -861,6 +1480,81 @@
                     on:close={closeConflictCustomColumnModal}
                     on:save={handleConflictCustomColumnSave}
                     on:delete={handleConflictCustomColumnDelete}
+                />
+            {/if}
+
+            {#if kpiBuilderModalComponent}
+                <svelte:component
+                    this={kpiBuilderModalComponent}
+                    open={showKpiBuilderModal}
+                    title="KPI Builder"
+                    widgets={kpiWidgets}
+                    presetCardLabels={PRESET_CARD_LABELS}
+                    presetCardDescriptions={PRESET_CARD_DESCRIPTIONS}
+                    scopeOptions={[
+                        { value: "all", label: "All" },
+                        { value: "coalition1", label: "Coalition 1" },
+                        { value: "coalition2", label: "Coalition 2" },
+                        { value: "selection", label: "Selection snapshot" },
+                    ]}
+                    {metricsOptions}
+                    {selectedSnapshotLabel}
+                    canAddRanking={hasSelectionForScopeFromState(
+                        rankingScopeToAdd,
+                        selectedAllianceIdsForKpi,
+                        selectedNationIdsForKpi,
+                    )}
+                    canAddMetric={hasSelectionForScopeFromState(
+                        metricScopeToAdd,
+                        selectedAllianceIdsForKpi,
+                        selectedNationIdsForKpi,
+                    )}
+                    canAddRankingReason={kpiAddReasonForScopeFromState(
+                        rankingScopeToAdd,
+                        selectedAllianceIdsForKpi,
+                        selectedNationIdsForKpi,
+                    )}
+                    canAddMetricReason={kpiAddReasonForScopeFromState(
+                        metricScopeToAdd,
+                        selectedAllianceIdsForKpi,
+                        selectedNationIdsForKpi,
+                    )}
+                    {widgetManagerLabel}
+                    {metricLabel}
+                    {metricDescription}
+                    showAavaHint={Boolean(mergeDiagnostics?.aavaCapable && selectedAllianceId != null)}
+                    aavaHref={selectedAllianceId == null
+                        ? null
+                        : `${base}/aava?ids=${encodeURIComponent(encodeCompositeSelectionIds(data.conflictIds))}&aid=${selectedAllianceId}`}
+                    on:close={closeKpiBuilderModal}
+                    on:removeWidget={(event) => kpiWidgetActions.removeWidget(event.detail.id)}
+                    on:moveWidget={(event) =>
+                        kpiWidgetActions.moveWidget(event.detail.id, event.detail.delta)}
+                    on:addPreset={(event) => kpiWidgetActions.addPresetCard(event.detail.key)}
+                    on:addRanking={() =>
+                        kpiWidgetActions.addRankingCard({
+                            entity: rankingEntityToAdd,
+                            metric: rankingMetricToAdd,
+                            scope: rankingScopeToAdd,
+                            limit: rankingLimitToAdd,
+                        })}
+                    on:addMetric={() =>
+                        kpiWidgetActions.addMetricCard({
+                            entity: metricEntityToAdd,
+                            metric: metricMetricToAdd,
+                            scope: metricScopeToAdd,
+                            aggregation: metricAggToAdd,
+                            normalizeBy: metricNormalizeByToAdd,
+                        })}
+                    bind:rankingEntityToAdd
+                    bind:rankingMetricToAdd
+                    bind:rankingScopeToAdd
+                    bind:rankingLimitToAdd
+                    bind:metricEntityToAdd
+                    bind:metricMetricToAdd
+                    bind:metricScopeToAdd
+                    bind:metricAggToAdd
+                    bind:metricNormalizeByToAdd
                 />
             {/if}
         {/if}

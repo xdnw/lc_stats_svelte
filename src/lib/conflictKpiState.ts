@@ -1,6 +1,8 @@
 import {
     parseKpiWidgetsFromQuery,
+    readCompositeSharedKpiConfig,
     readSharedKpiConfig,
+    saveCompositeSharedKpiConfig,
     saveSharedKpiConfig,
     sanitizeKpiWidget,
     serializeKpiWidgetsForQuery,
@@ -9,6 +11,7 @@ import {
     type PresetCard,
     type PresetCardKey,
     type RankingCard,
+    type SharedKpiConfig,
     type ScopeSnapshot,
     type WidgetScope,
 } from "./kpi";
@@ -164,28 +167,42 @@ export function persistSharedKpiWidgets(
     conflictId: string | null,
     widgets: ConflictKPIWidget[],
 ): void {
-    if (!conflictId) return;
-    const config = readSharedKpiConfig(conflictId);
-    config.widgets = widgets;
-    saveSharedKpiConfig(conflictId, config);
+    persistWidgetsWithStorage(
+        conflictId,
+        widgets,
+        readSharedKpiConfig,
+        saveSharedKpiConfig,
+    );
 }
 
 export function loadSharedKpiWidgets(
     conflictId: string | null,
     makeId: KpiIdFactory,
 ): ConflictKPIWidget[] | null {
-    if (!conflictId) return null;
-    const sharedConfig = readSharedKpiConfig(conflictId);
-    if (
-        !Array.isArray(sharedConfig.widgets) ||
-        sharedConfig.widgets.length === 0
-    ) {
-        return null;
-    }
+    return loadWidgetsWithStorage(conflictId, makeId, readSharedKpiConfig);
+}
 
-    const parsedWidgets = sanitizeKpiWidgets(sharedConfig.widgets, makeId);
+export function persistCompositeSharedKpiWidgets(
+    conflictSignature: string | null,
+    widgets: ConflictKPIWidget[],
+): void {
+    persistWidgetsWithStorage(
+        conflictSignature,
+        widgets,
+        readCompositeSharedKpiConfig,
+        saveCompositeSharedKpiConfig,
+    );
+}
 
-    return parsedWidgets.length > 0 ? parsedWidgets : null;
+export function loadCompositeSharedKpiWidgets(
+    conflictSignature: string | null,
+    makeId: KpiIdFactory,
+): ConflictKPIWidget[] | null {
+    return loadWidgetsWithStorage(
+        conflictSignature,
+        makeId,
+        readCompositeSharedKpiConfig,
+    );
 }
 
 export function sanitizeKpiWidgets(
@@ -199,4 +216,41 @@ export function sanitizeKpiWidgets(
             (item: ConflictKPIWidget | null): item is ConflictKPIWidget =>
                 item !== null,
         );
+}
+
+function persistWidgetsWithStorage(
+    storageKey: string | null,
+    widgets: ConflictKPIWidget[],
+    readConfig: (storageKey: string | null | undefined) => SharedKpiConfig,
+    saveConfig: (
+        storageKey: string | null | undefined,
+        config: SharedKpiConfig,
+    ) => void,
+): void {
+    if (!storageKey) return;
+    const config = readConfig(storageKey);
+    saveConfig(storageKey, {
+        ...config,
+        widgets,
+    });
+}
+
+function loadWidgetsWithStorage(
+    storageKey: string | null,
+    makeId: KpiIdFactory,
+    readConfig: (storageKey: string | null | undefined) => SharedKpiConfig,
+): ConflictKPIWidget[] | null {
+    if (!storageKey) return null;
+
+    const sharedConfig = readConfig(storageKey);
+    if (
+        !Array.isArray(sharedConfig.widgets) ||
+        sharedConfig.widgets.length === 0
+    ) {
+        return null;
+    }
+
+    const parsedWidgets = sanitizeKpiWidgets(sharedConfig.widgets, makeId);
+
+    return parsedWidgets.length > 0 ? parsedWidgets : null;
 }
