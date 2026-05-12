@@ -158,6 +158,75 @@ function createSyntheticConflictFixture(): Conflict {
     };
 }
 
+function createScopedConflictFixture(): Conflict {
+    return {
+        name: "Scoped Fixture Conflict",
+        wiki: "scoped-fixture-conflict",
+        start: 1000,
+        end: 2000,
+        cb: "Scoped Fixture CB",
+        status: "Active",
+        posts: {},
+        coalitions: [
+            {
+                name: "Red Coalition",
+                alliance_ids: [101, 102],
+                alliance_names: ["Red Alliance", "Gold Alliance"],
+                nation_ids: [1001, 1002],
+                nation_aa: [101, 102],
+                nation_names: ["Red One", "Gold One"],
+                counts: [[], []],
+                damage: [
+                    [10, 9],
+                    [20, 11],
+                    [4, 1],
+                    [7, 5],
+                    [6, 8],
+                    [13, 6],
+                    [4, 1],
+                    [7, 5],
+                    [6, 8],
+                    [13, 6],
+                ] as unknown as [number[], number[]],
+            },
+            {
+                name: "Blue Coalition",
+                alliance_ids: [201, 202],
+                alliance_names: ["Blue Alliance", "Green Alliance"],
+                nation_ids: [2001, 2002],
+                nation_aa: [201, 202],
+                nation_names: ["Blue One", "Green One"],
+                counts: [[], []],
+                damage: [
+                    [12, 7],
+                    [18, 15],
+                    [5, 5],
+                    [11, 1],
+                    [7, 2],
+                    [7, 14],
+                    [5, 5],
+                    [11, 1],
+                    [7, 2],
+                    [7, 14],
+                ] as unknown as [number[], number[]],
+            },
+        ],
+        damage_header: ["loss_value", "wars"],
+        header_type: [0, 1],
+        war_web: {
+            headers: ["wars"],
+            data: [
+                [
+                    [0, 0, 5, 3],
+                    [0, 0, 2, 4],
+                    [1, 6, 0, 0],
+                    [7, 8, 0, 0],
+                ],
+            ] as unknown as [][][],
+        },
+    };
+}
+
 function createCustomViewConfig(): ConflictGridViewConfig {
     return {
         statsMode: "full",
@@ -225,6 +294,20 @@ function createRowFormulaViewConfig(): ConflictGridViewConfig {
                 },
             })!,
         ],
+    };
+}
+
+function createScopedAllianceViewConfig(
+    coalition0Ids: number[],
+    coalition1Ids: number[],
+): ConflictGridViewConfig {
+    return {
+        statsMode: "scoped",
+        scope: {
+            entity: "alliance",
+            coalitionEntityIds: [coalition0Ids, coalition1Ids],
+        },
+        customColumns: [],
     };
 }
 
@@ -969,5 +1052,173 @@ describe("conflictGrid dataset", () => {
             avg: 10,
         });
         expect(nationSummary[flagColumnId]).toBeUndefined();
+    });
+
+    it("builds scoped alliance rows from war_web and keeps full-mode caches isolated", () => {
+        const dataset = createConflictGridDataset({
+            datasetKey: "conflict-grid:test:v-scoped",
+            conflictId: "test",
+            data: createScopedConflictFixture(),
+        });
+        const scopedView = createScopedAllianceViewConfig([101], [201]);
+
+        const fullPage = dataset.query(
+            ConflictGridLayout.ALLIANCE,
+            createQueryState({
+                pageSize: "all",
+                visibleColumnKeys: ["name", "dealt:damage", "off:wars"],
+                columnOrderKeys: ["name", "dealt:damage", "off:wars", "def:wars"],
+            }),
+        );
+        expect(fullPage.rows.map((row) => row.id)).toEqual([101, 102, 201, 202]);
+        expect(fullPage.rows[0]?.cells["dealt:damage"]).toMatchObject({
+            kind: "money",
+            value: 7,
+        });
+
+        const scopedBootstrap = dataset.bootstrap(
+            ConflictGridLayout.ALLIANCE,
+            scopedView,
+        );
+        expect(scopedBootstrap.grid.columns.map((column) => column.key)).toEqual([
+            "name",
+            "def:wars",
+            "off:wars",
+            "both:wars",
+        ]);
+
+        const scopedAlliancePage = dataset.query(
+            ConflictGridLayout.ALLIANCE,
+            createQueryState({
+                pageSize: "all",
+                visibleColumnKeys: ["name", "def:wars", "off:wars", "both:wars"],
+                columnOrderKeys: ["name", "def:wars", "off:wars", "both:wars"],
+            }),
+            scopedView,
+        );
+        expect(scopedAlliancePage.rows.map((row) => row.id)).toEqual([101, 201]);
+        expect(scopedAlliancePage.rows[0]?.cells["def:wars"]).toMatchObject({
+            kind: "number",
+            value: 1,
+        });
+        expect(scopedAlliancePage.rows[0]?.cells["off:wars"]).toMatchObject({
+            kind: "number",
+            value: 5,
+        });
+        expect(scopedAlliancePage.rows[1]?.cells["def:wars"]).toMatchObject({
+            kind: "number",
+            value: 5,
+        });
+        expect(scopedAlliancePage.rows[1]?.cells["off:wars"]).toMatchObject({
+            kind: "number",
+            value: 1,
+        });
+
+        const scopedCoalitionPage = dataset.query(
+            ConflictGridLayout.COALITION,
+            createQueryState({
+                pageSize: "all",
+                visibleColumnKeys: ["name", "def:wars", "off:wars", "both:wars"],
+                columnOrderKeys: ["name", "def:wars", "off:wars", "both:wars"],
+            }),
+            scopedView,
+        );
+        expect(scopedCoalitionPage.rows[0]?.cells["def:wars"]).toMatchObject({
+            kind: "number",
+            value: 1,
+        });
+        expect(scopedCoalitionPage.rows[0]?.cells["off:wars"]).toMatchObject({
+            kind: "number",
+            value: 5,
+        });
+        expect(scopedCoalitionPage.rows[1]?.cells["def:wars"]).toMatchObject({
+            kind: "number",
+            value: 5,
+        });
+        expect(scopedCoalitionPage.rows[1]?.cells["off:wars"]).toMatchObject({
+            kind: "number",
+            value: 1,
+        });
+
+        const fullAgain = dataset.query(
+            ConflictGridLayout.ALLIANCE,
+            createQueryState({
+                pageSize: "all",
+                visibleColumnKeys: ["name", "dealt:damage", "off:wars"],
+                columnOrderKeys: ["name", "dealt:damage", "off:wars", "def:wars"],
+            }),
+        );
+        expect(fullAgain.rows.map((row) => row.id)).toEqual([101, 102, 201, 202]);
+        expect(fullAgain.rows[0]?.cells["dealt:damage"]).toMatchObject({
+            kind: "money",
+            value: 7,
+        });
+    });
+
+    it("routes selection snapshots and KPI requests through the scoped view", () => {
+        const dataset = createConflictGridDataset({
+            datasetKey: "conflict-grid:test:v-scoped-kpi",
+            conflictId: "test",
+            data: createScopedConflictFixture(),
+        });
+        const scopedView = createScopedAllianceViewConfig([101], [201]);
+
+        expect(
+            dataset.getSelectionSnapshot(
+                ConflictGridLayout.COALITION,
+                [0],
+                scopedView,
+            ),
+        ).toEqual({
+            allianceIds: [101],
+            nationIds: [1001],
+            label: "1 alliance · 1 nation",
+        });
+
+        const rankingCard: RankingCard = {
+            id: "scoped-rank-alliance-off-wars",
+            kind: "ranking",
+            entity: "alliance",
+            metric: "off:wars",
+            scope: "all",
+            limit: 5,
+            source: "conflict",
+        };
+        expect(dataset.getRankingRows(rankingCard, scopedView)).toEqual([
+            {
+                label: "Red Alliance",
+                allianceId: 101,
+                value: 5,
+                valueText: "5",
+            },
+            {
+                label: "Blue Alliance",
+                allianceId: 201,
+                value: 1,
+                valueText: "1",
+            },
+        ]);
+
+        const metricCard: MetricCard = {
+            id: "scoped-metric-alliance-off-wars",
+            kind: "metric",
+            entity: "alliance",
+            metric: "off:wars",
+            scope: "all",
+            aggregation: "sum",
+            source: "conflict",
+        };
+        expect(dataset.getMetricCardValue(metricCard, scopedView)).toBe(6);
+
+        const unsupportedMetricCard: MetricCard = {
+            id: "scoped-metric-alliance-damage",
+            kind: "metric",
+            entity: "alliance",
+            metric: "dealt:damage",
+            scope: "all",
+            aggregation: "sum",
+            source: "conflict",
+        };
+        expect(dataset.getMetricCardValue(unsupportedMetricCard, scopedView)).toBeNull();
     });
 });

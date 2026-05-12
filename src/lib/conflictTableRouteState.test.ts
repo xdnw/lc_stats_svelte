@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import { sanitizeConflictCustomColumn } from "./conflictCustomColumns";
+import type { GridQueryState } from "./grid/types";
+import {
+    applyConflictTableColumnPreset,
+    applyConflictTableGridStateChange,
+    buildConflictTableViewConfig,
+} from "./conflictTableRouteState";
+import { createDefaultConflictTableLayoutState } from "./conflictTablePresets";
+
+function createGridState(overrides?: Partial<GridQueryState>): GridQueryState {
+    return {
+        sort: null,
+        filters: {},
+        pageIndex: 0,
+        pageSize: 10,
+        visibleColumnKeys: ["name", "dealt:damage", "off:wars"],
+        columnOrderKeys: ["name", "dealt:damage", "off:wars", "def:wars"],
+        expandedRowIds: [],
+        selectedRowIds: [],
+        ...overrides,
+    };
+}
+
+describe("conflictTableRouteState", () => {
+    it("builds scoped conflict-table view configs", () => {
+        const layoutState = createDefaultConflictTableLayoutState();
+        layoutState.statsMode = "scoped";
+        layoutState.scopeEntity = "alliance";
+        layoutState.scopedIdsByCoalition = [[101, 102], [201]];
+
+        expect(
+            buildConflictTableViewConfig({
+                layoutState,
+                customColumnsForGrid: [],
+            }),
+        ).toEqual({
+            customColumns: [],
+            statsMode: "scoped",
+            scope: {
+                entity: "alliance",
+                coalitionEntityIds: [[101, 102], [201]],
+            },
+        });
+    });
+
+    it("applies grid state changes with canonicalized visible columns and page-size preference", () => {
+        const layoutState = createDefaultConflictTableLayoutState();
+        layoutState.layout = 2;
+        layoutState.columns = ["name", "alliance", "dealt:damage"];
+
+        const result = applyConflictTableGridStateChange({
+            layoutState,
+            state: createGridState({
+                sort: { key: "off:wars", dir: "asc" },
+                pageSize: 25,
+                visibleColumnKeys: ["dealt:damage"],
+                columnOrderKeys: ["dealt:damage", "alliance", "name"],
+            }),
+            pageSizePreference: null,
+        });
+
+        expect(result.changed).toBe(true);
+        expect(result.layoutChanged).toBe(true);
+        expect(result.nextPageSizePreference).toBe(25);
+        expect(result.nextLayoutState.sort).toBe("off:wars");
+        expect(result.nextLayoutState.order).toBe("asc");
+        expect(result.nextLayoutState.columns).toEqual(["alliance", "name", "dealt:damage"]);
+    });
+
+    it("applies column presets while preserving scoped view state", () => {
+        const customColumn = sanitizeConflictCustomColumn({
+            kind: "row-formula",
+            label: "Net damage delta",
+            formula: {
+                kind: "numeric",
+                display: "money",
+                expr: {
+                    kind: "binary",
+                    op: "sub",
+                    left: { kind: "metric", metric: "dealt:damage" },
+                    right: { kind: "metric", metric: "loss:damage" },
+                },
+            },
+        });
+        const layoutState = createDefaultConflictTableLayoutState();
+        layoutState.statsMode = "scoped";
+        layoutState.scopeEntity = "alliance";
+        layoutState.scopedIdsByCoalition = [[101], [201]];
+
+        const result = applyConflictTableColumnPreset({
+            layoutState,
+            preset: {
+                columns: ["name", customColumn!.id],
+                sort: customColumn!.id,
+                order: "desc",
+                customColumns: [customColumn!],
+            },
+        });
+
+        expect(result.changed).toBe(true);
+        expect(result.nextState.customColumns).toEqual([customColumn]);
+        expect(result.nextState.columns).toEqual(["name", customColumn!.id]);
+        expect(result.nextState.statsMode).toBe("scoped");
+        expect(result.nextState.scopeEntity).toBe("alliance");
+        expect(result.nextState.scopedIdsByCoalition).toEqual([[101], [201]]);
+    });
+});

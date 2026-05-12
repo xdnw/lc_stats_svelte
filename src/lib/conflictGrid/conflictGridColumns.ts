@@ -148,6 +148,7 @@ export function buildConflictCustomGridColumnSpecs(
 
 export function buildConflictGridColumnSpecs(
     conflict: Conflict,
+    allowedHeaders?: ReadonlySet<string> | null,
 ): ConflictGridColumnSpec[] {
     const columns: ConflictGridColumnSpec[] = [
         {
@@ -179,6 +180,9 @@ export function buildConflictGridColumnSpecs(
 
     conflict.damage_header.forEach((rawHeader, headerIndex) => {
         const header = trimHeader(rawHeader);
+        if (allowedHeaders && !allowedHeaders.has(header)) {
+            return;
+        }
         const headerType = conflict.header_type[headerIndex];
 
         if (headerType === 0) {

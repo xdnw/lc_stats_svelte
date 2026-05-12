@@ -34,6 +34,7 @@ import {
     buildCoalitionQuickActions,
 } from "../selectionModalHelpers";
 import type { Conflict } from "../types";
+import { trimHeader } from "../warWeb";
 import {
     buildConflictCustomGridColumnSpecs,
     buildConflictGridColumnSpecs,
@@ -97,15 +98,36 @@ type ConflictRowMeta = {
 
 type ConflictLayoutDataset = {
     layout: ConflictGridLayoutValue;
-    bootstrap: GridBootstrapResult;
+    sourceKey: string;
     rows: ConflictRowMeta[];
     rowMetaById: Map<GridRowId, ConflictRowMeta>;
+};
+
+type ConflictGridColumnCatalog = {
+    columns: ConflictGridColumnSpec[];
+    columnByKey: Map<string, ConflictGridColumnSpec>;
+    metricColumns: ConflictGridMetricColumnSpec[];
+    metricColumnByKey: Map<string, ConflictGridMetricColumnSpec>;
+    nameColumn: ConflictGridNameColumnSpec;
+    allianceColumn: ConflictGridAllianceColumnSpec;
+};
+
+type ResolvedConflictGridSource = {
+    kind: "full" | "scoped-alliance";
+    key: string;
+    metricHeaderAllowList: ReadonlySet<string> | null;
+};
+
+type ScopedAllianceRows = {
+    allianceRows: ConflictRowMeta[];
+    coalitionRows: ConflictRowMeta[];
 };
 
 type ResolvedConflictGridView = {
     config: ConflictGridViewConfig;
     hash: string;
     customColumns: ConflictGridViewConfig["customColumns"];
+    source: ResolvedConflictGridSource;
 };
 
 type ConflictCustomMembershipIndexes = {
@@ -293,17 +315,19 @@ export function createConflictGridDataset(options: {
 }) {
     const datasetCreateStartedAt = nowMs();
     const { aavaRouteContext, data, conflictId, datasetKey } = options;
-    const baseColumnSpecs = buildConflictGridColumnSpecs(data);
-    const baseColumnSpecByKey = new Map<string, ConflictGridColumnSpec>(
-        baseColumnSpecs.map((column) => [column.key, column]),
-    );
-    const nameColumn = baseColumnSpecByKey.get("name") as ConflictGridNameColumnSpec;
-    const allianceColumn = baseColumnSpecByKey.get("alliance") as ConflictGridAllianceColumnSpec;
-    const metricColumnByKey = new Map<string, ConflictGridMetricColumnSpec>(
-        baseColumnSpecs
-            .filter(isConflictMetricColumnSpec)
-            .map((column) => [column.key, column]),
-    );
+    const damageHeaderKeyByIndex = data.damage_header.map((header) => trimHeader(header));
+    const damageHeaderIndexByKey = new Map<string, number>();
+    damageHeaderKeyByIndex.forEach((header, headerIndex) => {
+        if (!damageHeaderIndexByKey.has(header)) {
+            damageHeaderIndexByKey.set(header, headerIndex);
+        }
+    });
+    const fullSource: ResolvedConflictGridSource = {
+        kind: "full",
+        key: "full",
+        metricHeaderAllowList: null,
+    };
+    const columnCatalogCache = new Map<string, ConflictGridColumnCatalog>();
     const namesByAllianceId: Record<number, string> = {};
     const allianceFilterItems = buildCoalitionAllianceItems(
         data.coalitions,
@@ -343,9 +367,13 @@ export function createConflictGridDataset(options: {
     >();
     const rankingCache = new Map<string, ConflictKpiRankingRow[]>();
     const metricCardCache = new Map<string, number | null>();
-    let customMembershipIndexes: ConflictCustomMembershipIndexes | null = null;
+    const customMembershipIndexesBySource = new Map<
+        string,
+        ConflictCustomMembershipIndexes
+    >();
     let scopedAllianceSource: AavaSelectionSource | null = null;
     let scopedAllianceHeaderSet: Set<string> | null = null;
+    const scopedAllianceRowsCache = new Map<string, ScopedAllianceRows>();
 
     data.coalitions.forEach((coalition) => {
         coalition.alliance_ids.forEach((allianceId, index) => {
@@ -355,6 +383,33 @@ export function createConflictGridDataset(options: {
             );
         });
     });
+
+    function buildColumnCatalog(
+        source: ResolvedConflictGridSource,
+    ): ConflictGridColumnCatalog {
+        const columns = buildConflictGridColumnSpecs(
+            data,
+            source.metricHeaderAllowList,
+        );
+        const columnByKey = new Map(columns.map((column) => [column.key, column]));
+        const metricColumns = columns.filter(isConflictMetricColumnSpec);
+        const metricColumnByKey = new Map(
+            metricColumns.map((column) => [column.key, column]),
+        );
+        return {
+            columns,
+            columnByKey,
+            metricColumns,
+            metricColumnByKey,
+            nameColumn: columnByKey.get("name") as ConflictGridNameColumnSpec,
+            allianceColumn: columnByKey.get(
+                "alliance",
+            ) as ConflictGridAllianceColumnSpec,
+        };
+    }
+
+    const fullColumnCatalog = buildColumnCatalog(fullSource);
+    columnCatalogCache.set(fullSource.key, fullColumnCatalog);
 
     function toBootstrapColumn(
         column: ConflictGridColumnSpec,
@@ -388,12 +443,51 @@ export function createConflictGridDataset(options: {
         if (scopedAllianceHeaderSet) {
             return scopedAllianceHeaderSet;
         }
-        scopedAllianceHeaderSet = new Set(getScopedAllianceSource().headers);
+        scopedAllianceHeaderSet = new Set(
+            getScopedAllianceSource().headers.map((header) => trimHeader(header)),
+        );
         return scopedAllianceHeaderSet;
     }
 
     function buildAavaRows(snapshot: AavaSelectionSnapshot) {
         return buildAavaSelectionRowsFromSource(getScopedAllianceSource(), snapshot);
+    }
+
+    function buildScopedAllianceSourceKey(
+        config: ConflictGridViewConfig,
+    ): string {
+        const scope = config.scope;
+        if (config.statsMode !== "scoped" || !scope || scope.entity !== "alliance") {
+            return fullSource.key;
+        }
+        return [
+            "scoped-alliance",
+            scope.coalitionEntityIds[0].join("."),
+            scope.coalitionEntityIds[1].join("."),
+        ].join("::");
+    }
+
+    function resolveSource(
+        layout: ConflictGridLayoutValue,
+        config: ConflictGridViewConfig,
+    ): ResolvedConflictGridSource {
+        if (
+            config.statsMode !== "scoped" ||
+            !config.scope ||
+            config.scope.entity !== "alliance"
+        ) {
+            return fullSource;
+        }
+
+        if (layout === ConflictGridLayout.NATION) {
+            return fullSource;
+        }
+
+        return {
+            kind: "scoped-alliance",
+            key: buildScopedAllianceSourceKey(config),
+            metricHeaderAllowList: ensureScopedAllianceHeaderSet(),
+        };
     }
 
     function resolveView(
@@ -413,7 +507,14 @@ export function createConflictGridDataset(options: {
             config,
             hash: getConflictGridViewHash(config),
             customColumns,
+            source: resolveSource(layout, config),
         };
+    }
+
+    function resolveAnalyticsView(
+        viewConfig?: ConflictGridViewConfig,
+    ): ResolvedConflictGridView {
+        return resolveView(ConflictGridLayout.ALLIANCE, viewConfig);
     }
 
     function buildViewCacheKey(
@@ -421,6 +522,25 @@ export function createConflictGridDataset(options: {
         view: ResolvedConflictGridView,
     ): string {
         return `${layout}::${view.hash}`;
+    }
+
+    function buildSourceLayoutCacheKey(
+        layout: ConflictGridLayoutValue,
+        view: ResolvedConflictGridView,
+    ): string {
+        return `${view.source.key}::${layout}`;
+    }
+
+    function getColumnCatalog(
+        view: ResolvedConflictGridView,
+    ): ConflictGridColumnCatalog {
+        const cached = columnCatalogCache.get(view.source.key);
+        if (cached) {
+            return cached;
+        }
+        const next = buildColumnCatalog(view.source);
+        columnCatalogCache.set(view.source.key, next);
+        return next;
     }
 
     function getCustomColumnSpecs(
@@ -462,10 +582,17 @@ export function createConflictGridDataset(options: {
         columnKey: string,
     ): ConflictGridColumnSpec | null {
         return (
-            baseColumnSpecByKey.get(columnKey) ??
+            getColumnCatalog(view).columnByKey.get(columnKey) ??
             getCustomColumnSpec(layout, view, columnKey) ??
             null
         );
+    }
+
+    function getMetricColumnSpec(
+        view: ResolvedConflictGridView,
+        columnKey: string,
+    ): ConflictGridMetricColumnSpec | null {
+        return getColumnCatalog(view).metricColumnByKey.get(columnKey) ?? null;
     }
 
     function getNumericColumnSpec(
@@ -481,16 +608,17 @@ export function createConflictGridDataset(options: {
         layout: ConflictGridLayoutValue,
         view: ResolvedConflictGridView,
     ): GridBootstrapResult["columns"] {
-        const metricColumns = baseColumnSpecs
-            .filter(isConflictMetricColumnSpec)
-            .map((column) => toBootstrapColumn(column));
+        const columnCatalog = getColumnCatalog(view);
+        const metricColumns = columnCatalog.metricColumns.map((column) =>
+            toBootstrapColumn(column)
+        );
         const customColumns = getCustomColumnSpecs(layout, view).map((column) =>
             toBootstrapColumn(column)
         );
 
         if (layout === ConflictGridLayout.COALITION) {
             return [
-                toBootstrapColumn(nameColumn, {
+                toBootstrapColumn(columnCatalog.nameColumn, {
                     title: "Coalition",
                     alwaysVisible: true,
                 }),
@@ -501,7 +629,7 @@ export function createConflictGridDataset(options: {
 
         if (layout === ConflictGridLayout.ALLIANCE) {
             return [
-                toBootstrapColumn(nameColumn, {
+                toBootstrapColumn(columnCatalog.nameColumn, {
                     title: "Alliance",
                     alwaysVisible: true,
                     filterUi: allianceSelectionFilterUi,
@@ -512,12 +640,12 @@ export function createConflictGridDataset(options: {
         }
 
         return [
-            toBootstrapColumn(allianceColumn, {
+            toBootstrapColumn(columnCatalog.allianceColumn, {
                 title: "Alliance",
                 alwaysVisible: true,
                 filterUi: allianceSelectionFilterUi,
             }),
-            toBootstrapColumn(nameColumn, {
+            toBootstrapColumn(columnCatalog.nameColumn, {
                 title: "Nation",
                 alwaysVisible: true,
             }),
@@ -529,8 +657,9 @@ export function createConflictGridDataset(options: {
     function buildMetricCell(
         row: ConflictRowMeta,
         column: ConflictGridMetricColumnSpec,
+        view: ResolvedConflictGridView,
     ): GridCellView {
-        const value = getMetricValue(row, column);
+        const value = getMetricValue(row, column, view);
         if (column.valueKind === "money") {
             return {
                 kind: "money",
@@ -548,8 +677,9 @@ export function createConflictGridDataset(options: {
     function getMetricValue(
         row: ConflictRowMeta,
         column: ConflictGridMetricColumnSpec,
+        view: ResolvedConflictGridView,
     ): number {
-        return getMetricVector(row.layout, column)[row.index] ?? 0;
+        return getMetricVector(row.layout, column, view)[row.index] ?? 0;
     }
 
     function computeMetricValue(
@@ -588,12 +718,13 @@ export function createConflictGridDataset(options: {
     function getMetricVector(
         layout: ConflictGridLayoutValue,
         column: ConflictGridMetricColumnSpec,
+        view: ResolvedConflictGridView,
     ): Float64Array {
-        const cacheKey = `${layout}:${column.key}`;
+        const cacheKey = `${view.source.key}::${layout}::${column.key}`;
         const cached = metricVectorCache.get(cacheKey);
         if (cached) return cached;
 
-        const rows = getLayoutDataset(layout).rows;
+        const rows = getLayoutDataset(layout, view).rows;
         const vector = new Float64Array(rows.length);
         rows.forEach((row) => {
             vector[row.index] = computeMetricValue(row, column);
@@ -602,10 +733,22 @@ export function createConflictGridDataset(options: {
         return vector;
     }
 
-    function buildCustomMembershipIndexes(): ConflictCustomMembershipIndexes {
-        const coalitionRows = getLayoutDataset(ConflictGridLayout.COALITION).rows;
-        const allianceRows = getLayoutDataset(ConflictGridLayout.ALLIANCE).rows;
-        const nationRows = getLayoutDataset(ConflictGridLayout.NATION).rows;
+    function buildCustomMembershipIndexes(
+        view: ResolvedConflictGridView,
+    ): ConflictCustomMembershipIndexes {
+        const coalitionRows = getLayoutDataset(ConflictGridLayout.COALITION, view).rows;
+        const allianceRows = getLayoutDataset(ConflictGridLayout.ALLIANCE, view).rows;
+
+        if (view.source.kind !== "full") {
+            return {
+                nationRowIndexesByCoalitionIndex: coalitionRows.map(() => []),
+                nationRowIndexesByAllianceIndex: allianceRows.map(() => []),
+                nationCountByCoalitionIndex: new Float64Array(coalitionRows.length),
+                nationCountByAllianceIndex: new Float64Array(allianceRows.length),
+            };
+        }
+
+        const nationRows = getLayoutDataset(ConflictGridLayout.NATION, view).rows;
         const coalitionMembers = coalitionRows.map(() => [] as number[]);
         const allianceMembers = allianceRows.map(() => [] as number[]);
         const allianceRowIndexByParent = new Map<string, number>();
@@ -640,12 +783,16 @@ export function createConflictGridDataset(options: {
         };
     }
 
-    function getCustomMembershipIndexes(): ConflictCustomMembershipIndexes {
-        if (customMembershipIndexes) {
-            return customMembershipIndexes;
+    function getCustomMembershipIndexes(
+        view: ResolvedConflictGridView,
+    ): ConflictCustomMembershipIndexes {
+        const cached = customMembershipIndexesBySource.get(view.source.key);
+        if (cached) {
+            return cached;
         }
-        customMembershipIndexes = buildCustomMembershipIndexes();
-        return customMembershipIndexes;
+        const next = buildCustomMembershipIndexes(view);
+        customMembershipIndexesBySource.set(view.source.key, next);
+        return next;
     }
 
     function getCustomComputer(
@@ -660,11 +807,11 @@ export function createConflictGridDataset(options: {
         const cached = customComputerCache.get(cacheKey);
         if (cached) return cached;
 
-        const memberships = getCustomMembershipIndexes();
+        const memberships = getCustomMembershipIndexes(view);
         const next = createConflictCustomColumnComputer({
             layout,
             membership:
-                layout === ConflictGridLayout.NATION
+                layout === ConflictGridLayout.NATION || view.source.kind !== "full"
                     ? null
                     : layout === ConflictGridLayout.COALITION
                       ? {
@@ -680,16 +827,29 @@ export function createConflictGridDataset(options: {
                                 memberships.nationCountByAllianceIndex,
                         },
             getMetricVector(metricLayout, metricKey) {
-                const metricColumn = metricColumnByKey.get(metricKey);
+                if (
+                    view.source.kind !== "full" &&
+                    metricLayout === ConflictGridLayout.NATION
+                ) {
+                    return new Float64Array(0);
+                }
+
+                const metricColumn = getMetricColumnSpec(view, metricKey);
                 if (!metricColumn) {
                     return new Float64Array(
-                        getLayoutDataset(metricLayout).rows.length,
+                        getLayoutDataset(metricLayout, view).rows.length,
                     );
                 }
-                return getMetricVector(metricLayout, metricColumn);
+                return getMetricVector(metricLayout, metricColumn, view);
             },
             getRowCount(metricLayout) {
-                return getLayoutDataset(metricLayout).rows.length;
+                if (
+                    view.source.kind !== "full" &&
+                    metricLayout === ConflictGridLayout.NATION
+                ) {
+                    return 0;
+                }
+                return getLayoutDataset(metricLayout, view).rows.length;
             },
         });
         customComputerCache.set(cacheKey, next);
@@ -703,7 +863,7 @@ export function createConflictGridDataset(options: {
     ): Float64Array {
         const computer = getCustomComputer(layout, view);
         if (!computer) {
-            return new Float64Array(getLayoutDataset(layout).rows.length);
+            return new Float64Array(getLayoutDataset(layout, view).rows.length);
         }
         return computer.getColumnVector(column.config);
     }
@@ -714,7 +874,7 @@ export function createConflictGridDataset(options: {
         view: ResolvedConflictGridView,
     ): Float64Array {
         return column.kind === "metric"
-            ? getMetricVector(layout, column)
+            ? getMetricVector(layout, column, view)
             : getCustomVector(layout, column, view);
     }
 
@@ -772,7 +932,7 @@ export function createConflictGridDataset(options: {
         if (!column) return { kind: "empty" };
         if (column.kind === "name") return row.nameCell;
         if (column.kind === "alliance") return row.allianceCell;
-        if (column.kind === "metric") return buildMetricCell(row, column);
+        if (column.kind === "metric") return buildMetricCell(row, column, view);
         return buildCustomCell(row, column, view);
     }
 
@@ -788,7 +948,7 @@ export function createConflictGridDataset(options: {
         return getNumericValue(row, column, view);
     }
 
-    function buildCoalitionRows(): ConflictRowMeta[] {
+    function buildFullCoalitionRows(): ConflictRowMeta[] {
         return data.coalitions.map((coalition, coalitionIndex) => {
             const index = coalitionIndex as 0 | 1;
             const damage = coalition.damage as unknown as number[][];
@@ -825,7 +985,7 @@ export function createConflictGridDataset(options: {
         });
     }
 
-    function buildAllianceRows(): ConflictRowMeta[] {
+    function buildFullAllianceRows(): ConflictRowMeta[] {
         const rows: ConflictRowMeta[] = [];
         let rowIndex = 0;
 
@@ -881,7 +1041,7 @@ export function createConflictGridDataset(options: {
         return rows;
     }
 
-    function buildNationRows(): ConflictRowMeta[] {
+    function buildFullNationRows(): ConflictRowMeta[] {
         const rows: ConflictRowMeta[] = [];
         let rowIndex = 0;
 
@@ -938,37 +1098,262 @@ export function createConflictGridDataset(options: {
         return rows;
     }
 
+    function createDamageArray(): number[] {
+        return new Array(data.damage_header.length).fill(0);
+    }
+
+    function addDamageValues(target: number[], values: number[]): void {
+        const limit = Math.min(target.length, values.length);
+        for (let index = 0; index < limit; index += 1) {
+            target[index] = numericValue(target[index]) + numericValue(values[index]);
+        }
+    }
+
+    function getCoalitionAllianceNationIds(
+        coalitionIndex: 0 | 1,
+        allianceIds: number[],
+    ): number[] {
+        if (allianceIds.length === 0) {
+            return [];
+        }
+        const coalition = data.coalitions[coalitionIndex];
+        const selectedAllianceIds = new Set(allianceIds);
+        return uniqueNumericIds(
+            coalition.nation_ids.filter((_, nationIndex) =>
+                selectedAllianceIds.has(numericValue(coalition.nation_aa[nationIndex]))
+            ),
+        );
+    }
+
+    function buildScopedAllianceRows(
+        view: ResolvedConflictGridView,
+    ): ScopedAllianceRows {
+        const cached = scopedAllianceRowsCache.get(view.source.key);
+        if (cached) {
+            return cached;
+        }
+
+        const scope = view.config.scope;
+        if (!scope || scope.entity !== "alliance") {
+            const empty: ScopedAllianceRows = {
+                allianceRows: [],
+                coalitionRows: [],
+            };
+            scopedAllianceRowsCache.set(view.source.key, empty);
+            return empty;
+        }
+
+        const source = getScopedAllianceSource();
+        const selectedIdsByCoalition: [number[], number[]] = [
+            scope.coalitionEntityIds[0].filter((id) =>
+                source.indexByCoalitionAndAllianceId[0].has(id)
+            ),
+            scope.coalitionEntityIds[1].filter((id) =>
+                source.indexByCoalitionAndAllianceId[1].has(id)
+            ),
+        ];
+        const selectedMatrixIndexesByCoalition: [number[], number[]] = [
+            selectedIdsByCoalition[0]
+                .map((id) => source.indexByCoalitionAndAllianceId[0].get(id))
+                .filter((value): value is number => value != null),
+            selectedIdsByCoalition[1]
+                .map((id) => source.indexByCoalitionAndAllianceId[1].get(id))
+                .filter((value): value is number => value != null),
+        ];
+        const selectedIdSetByCoalition: [Set<number>, Set<number>] = [
+            new Set(selectedIdsByCoalition[0]),
+            new Set(selectedIdsByCoalition[1]),
+        ];
+        const allianceRows: ConflictRowMeta[] = [];
+        let rowIndex = 0;
+
+        data.coalitions.forEach((coalition, coalitionIndex) => {
+            const index = coalitionIndex as 0 | 1;
+            const oppositeIndex = (coalitionIndex === 0 ? 1 : 0) as 0 | 1;
+
+            coalition.alliance_ids.forEach((allianceId, allianceIndex) => {
+                if (!selectedIdSetByCoalition[index].has(allianceId)) {
+                    return;
+                }
+
+                const matrixIndex = source.indexByCoalitionAndAllianceId[index].get(
+                    allianceId,
+                );
+                if (matrixIndex == null) {
+                    return;
+                }
+
+                const damageTaken = createDamageArray();
+                const damageDealt = createDamageArray();
+
+                source.headers.forEach((header, sourceHeaderIndex) => {
+                    const targetHeaderIndex = damageHeaderIndexByKey.get(
+                        trimHeader(header),
+                    );
+                    if (targetHeaderIndex == null) {
+                        return;
+                    }
+                    const matrix = source.matrices[sourceHeaderIndex] ?? [];
+                    const rowValues = matrix[matrixIndex] ?? [];
+
+                    let dealt = 0;
+                    let taken = 0;
+                    selectedMatrixIndexesByCoalition[oppositeIndex].forEach(
+                        (oppositeMatrixIndex) => {
+                            dealt += numericValue(rowValues[oppositeMatrixIndex]);
+                            taken += numericValue(
+                                matrix[oppositeMatrixIndex]?.[matrixIndex],
+                            );
+                        },
+                    );
+
+                    damageTaken[targetHeaderIndex] = taken;
+                    damageDealt[targetHeaderIndex] = dealt;
+                });
+
+                const allianceName = formatAllianceName(
+                    coalition.alliance_names[allianceIndex],
+                    allianceId,
+                );
+                allianceRows.push({
+                    id: allianceRowId(allianceId),
+                    index: rowIndex,
+                    layout: ConflictGridLayout.ALLIANCE,
+                    coalitionIndex: index,
+                    rowClass: ROW_CLASS_BY_COALITION[index],
+                    allianceIds: [allianceId],
+                    nationIds: getCoalitionAllianceNationIds(index, [allianceId]),
+                    allianceId,
+                    allianceName,
+                    nationId: null,
+                    nationName: null,
+                    nameCell: buildAllianceLinkCell({
+                        text: allianceName,
+                        allianceId,
+                        coalitionIndex: index,
+                        conflictId,
+                        routeContext: aavaRouteContext,
+                    }),
+                    allianceCell: buildAllianceLinkCell({
+                        text: allianceName,
+                        allianceId,
+                        coalitionIndex: index,
+                        conflictId,
+                        routeContext: aavaRouteContext,
+                    }),
+                    nameFilterText: normalizeText(allianceName),
+                    nameSortText: normalizeText(allianceName),
+                    allianceFilterText: normalizeText(allianceName),
+                    allianceSortText: normalizeText(allianceName),
+                    exportNameCells: [allianceName, allianceId],
+                    exportAllianceCells: [allianceName, allianceId],
+                    damageTaken,
+                    damageDealt,
+                });
+                rowIndex += 1;
+            });
+        });
+
+        const coalitionRows = data.coalitions.map((coalition, coalitionIndex) => {
+            const index = coalitionIndex as 0 | 1;
+            const coalitionName = coalition.name || `Coalition ${coalitionIndex + 1}`;
+            const scopedRows = allianceRows.filter(
+                (row) => row.coalitionIndex === index,
+            );
+            const damageTaken = createDamageArray();
+            const damageDealt = createDamageArray();
+            scopedRows.forEach((row) => {
+                addDamageValues(damageTaken, row.damageTaken);
+                addDamageValues(damageDealt, row.damageDealt);
+            });
+            const allianceIds = uniqueNumericIds(
+                scopedRows.flatMap((row) => row.allianceIds),
+            );
+            return {
+                id: coalitionRowId(coalitionIndex),
+                index: coalitionIndex,
+                layout: ConflictGridLayout.COALITION,
+                coalitionIndex: index,
+                rowClass: ROW_CLASS_BY_COALITION[index],
+                allianceIds,
+                nationIds: getCoalitionAllianceNationIds(index, allianceIds),
+                allianceId: null,
+                allianceName: null,
+                nationId: null,
+                nationName: null,
+                nameCell: {
+                    kind: "action",
+                    text: coalitionName,
+                    actionId: "show-coalition-members",
+                    args: { coalitionIndex },
+                    title: `Show alliances in ${coalitionName}`,
+                },
+                allianceCell: { kind: "empty" },
+                nameFilterText: normalizeText(coalitionName),
+                nameSortText: normalizeText(coalitionName),
+                allianceFilterText: "",
+                allianceSortText: "",
+                exportNameCells: [coalitionName, coalitionIndex],
+                exportAllianceCells: [],
+                damageTaken,
+                damageDealt,
+            } satisfies ConflictRowMeta;
+        });
+
+        const next = {
+            allianceRows,
+            coalitionRows,
+        };
+        scopedAllianceRowsCache.set(view.source.key, next);
+        return next;
+    }
+
     function buildLayoutDataset(
         layout: ConflictGridLayoutValue,
         rows: ConflictRowMeta[],
+        sourceKey: string,
     ): ConflictLayoutDataset {
-        const bootstrap = buildInternalBootstrap(
-            buildLayoutColumns(layout, resolveView(layout)),
-            rows.length,
-        );
         return {
             layout,
-            bootstrap,
+            sourceKey,
             rows,
             rowMetaById: new Map(rows.map((row) => [row.id, row])),
         };
     }
 
-    const layoutDatasetByLayout = new Map<
-        ConflictGridLayoutValue,
-        ConflictLayoutDataset
-    >();
+    const layoutDatasetByLayout = new Map<string, ConflictLayoutDataset>();
 
     function buildLayoutDatasetFor(
         layout: ConflictGridLayoutValue,
+        view: ResolvedConflictGridView,
     ): ConflictLayoutDataset {
+        if (view.source.kind === "scoped-alliance") {
+            const scopedRows = buildScopedAllianceRows(view);
+            switch (layout) {
+                case ConflictGridLayout.COALITION:
+                    return buildLayoutDataset(
+                        layout,
+                        scopedRows.coalitionRows,
+                        view.source.key,
+                    );
+                case ConflictGridLayout.ALLIANCE:
+                    return buildLayoutDataset(
+                        layout,
+                        scopedRows.allianceRows,
+                        view.source.key,
+                    );
+                case ConflictGridLayout.NATION:
+                    return buildLayoutDataset(layout, [], view.source.key);
+            }
+        }
+
         switch (layout) {
             case ConflictGridLayout.COALITION:
-                return buildLayoutDataset(layout, buildCoalitionRows());
+                return buildLayoutDataset(layout, buildFullCoalitionRows(), view.source.key);
             case ConflictGridLayout.ALLIANCE:
-                return buildLayoutDataset(layout, buildAllianceRows());
+                return buildLayoutDataset(layout, buildFullAllianceRows(), view.source.key);
             case ConflictGridLayout.NATION:
-                return buildLayoutDataset(layout, buildNationRows());
+                return buildLayoutDataset(layout, buildFullNationRows(), view.source.key);
         }
 
         throw new Error(`Unsupported conflict layout: ${String(layout)}`);
@@ -976,12 +1361,14 @@ export function createConflictGridDataset(options: {
 
     function getLayoutDataset(
         layout: ConflictGridLayoutValue,
+        view: ResolvedConflictGridView,
     ): ConflictLayoutDataset {
-        const cached = layoutDatasetByLayout.get(layout);
+        const cacheKey = buildSourceLayoutCacheKey(layout, view);
+        const cached = layoutDatasetByLayout.get(cacheKey);
         if (cached) return cached;
 
-        const created = buildLayoutDatasetFor(layout);
-        layoutDatasetByLayout.set(layout, created);
+        const created = buildLayoutDatasetFor(layout, view);
+        layoutDatasetByLayout.set(cacheKey, created);
         return created;
     }
 
@@ -995,7 +1382,7 @@ export function createConflictGridDataset(options: {
 
         const bootstrap = buildInternalBootstrap(
             buildLayoutColumns(layout, view),
-            getLayoutDataset(layout).rows.length,
+            getLayoutDataset(layout, view).rows.length,
         );
         bootstrapCache.set(cacheKey, bootstrap);
         return bootstrap;
@@ -1078,7 +1465,7 @@ export function createConflictGridDataset(options: {
         const cacheKey = `${layout}::${buildFilterSortCacheKey(normalized, view)}`;
         const cached = filteredRowsCache.get(cacheKey);
         if (cached) return cached;
-        const dataset = getLayoutDataset(layout);
+        const dataset = getLayoutDataset(layout, view);
 
         // Build one predicate per active filter entry BEFORE iterating rows.
         // This avoids: (a) re-allocating Object.entries per row, (b) calling
@@ -1261,13 +1648,18 @@ export function createConflictGridDataset(options: {
     function resolveScopeRows(
         entity: "alliance" | "nation",
         scope: WidgetScope,
+        view: ResolvedConflictGridView,
         snapshot?: ScopeSnapshot,
     ): ConflictRowMeta[] {
+        if (view.source.kind === "scoped-alliance" && entity === "nation") {
+            return [];
+        }
+
         const layout =
             entity === "alliance"
                 ? ConflictGridLayout.ALLIANCE
                 : ConflictGridLayout.NATION;
-        const rows = getLayoutDataset(layout).rows;
+        const rows = getLayoutDataset(layout, view).rows;
 
         if (scope === "all") return rows;
         if (scope === "coalition1") {
@@ -1295,11 +1687,11 @@ export function createConflictGridDataset(options: {
     }
 
     function buildPresetMetrics(): ConflictGridPresetMetrics {
-        const dealtColumn = metricColumnByKey.get("dealt:damage") ?? null;
-        const lossColumn = metricColumnByKey.get("loss:damage") ?? null;
-        const netColumn = metricColumnByKey.get("net:damage") ?? null;
-        const offWarsColumn = metricColumnByKey.get("off:wars") ?? null;
-        const defWarsColumn = metricColumnByKey.get("def:wars") ?? null;
+        const dealtColumn = fullColumnCatalog.metricColumnByKey.get("dealt:damage") ?? null;
+        const lossColumn = fullColumnCatalog.metricColumnByKey.get("loss:damage") ?? null;
+        const netColumn = fullColumnCatalog.metricColumnByKey.get("net:damage") ?? null;
+        const offWarsColumn = fullColumnCatalog.metricColumnByKey.get("off:wars") ?? null;
+        const defWarsColumn = fullColumnCatalog.metricColumnByKey.get("def:wars") ?? null;
 
         const coalitionSummary =
             dealtColumn && lossColumn && netColumn && offWarsColumn && defWarsColumn
@@ -1466,7 +1858,7 @@ export function createConflictGridDataset(options: {
         if (cached) return cached;
 
         const result: GridPageResult = {
-            totalRowCount: getLayoutDataset(layout).rows.length,
+            totalRowCount: getLayoutDataset(layout, view).rows.length,
             filteredRowCount: filteredRows.length,
             allFilteredRowsSelected,
             rows: buildPageRows(layout, visibleRows, normalized, view),
@@ -1493,10 +1885,10 @@ export function createConflictGridDataset(options: {
         state: GridQueryState,
         viewConfig?: ConflictGridViewConfig,
     ): GridPageRow | null {
-        const dataset = getLayoutDataset(layout);
+        const view = resolveView(layout, viewConfig);
+        const dataset = getLayoutDataset(layout, view);
         const row = dataset.rowMetaById.get(rowId);
         if (!row) return null;
-        const view = resolveView(layout, viewConfig);
         const normalized = normalizeState(layout, state, view);
         const visibleKeys = new Set(normalized.visibleColumnKeys);
         const detailColumns = getOrderedColumns(getLayoutBootstrap(layout, view), normalized).filter(
@@ -1581,24 +1973,24 @@ export function createConflictGridDataset(options: {
         warmedLayouts.forEach((layout) => {
             const baseView = resolveView(layout);
             void bootstrap(layout, baseView.config);
-            metricColumnByKey.forEach((column) => {
-                const cacheKey = `${layout}:${column.key}`;
+            getColumnCatalog(baseView).metricColumns.forEach((column) => {
+                const cacheKey = `${baseView.source.key}::${layout}::${column.key}`;
                 if (metricVectorCache.has(cacheKey)) return;
-                getMetricVector(layout, column);
+                getMetricVector(layout, column, baseView);
                 metricVectorsWarmed += 1;
             });
 
             if (!aggressive) return;
 
-            const dataset = getLayoutDataset(layout);
+            const bootstrapState = getLayoutBootstrap(layout, baseView);
 
             const warmState = normalizeState(layout, {
                 sort: null,
                 filters: {},
                 pageIndex: 0,
                 pageSize: 10,
-                visibleColumnKeys: dataset.bootstrap.defaultVisibleColumnKeys,
-                columnOrderKeys: dataset.bootstrap.columns.map((column) => column.key),
+                visibleColumnKeys: bootstrapState.defaultVisibleColumnKeys,
+                columnOrderKeys: bootstrapState.columns.map((column) => column.key),
                 expandedRowIds: [],
                 selectedRowIds: [],
             }, baseView);
@@ -1697,11 +2089,12 @@ export function createConflictGridDataset(options: {
     function getSelectionSnapshot(
         layout: ConflictGridLayoutValue,
         selectedRowIds: GridRowId[],
-        _viewConfig?: ConflictGridViewConfig,
+        viewConfig?: ConflictGridViewConfig,
     ): ScopeSnapshot {
         const allianceIds = new Set<number>();
         const nationIds = new Set<number>();
-        const dataset = getLayoutDataset(layout);
+        const view = resolveView(layout, viewConfig);
+        const dataset = getLayoutDataset(layout, view);
 
         selectedRowIds.forEach((rowId) => {
             const row = dataset.rowMetaById.get(rowId);
@@ -1739,12 +2132,13 @@ export function createConflictGridDataset(options: {
             return rows;
         }
 
-        const metricColumn = metricColumnByKey.get(card.metric);
+        const view = resolveAnalyticsView(viewConfig);
+        const metricColumn = getMetricColumnSpec(view, card.metric);
         if (!metricColumn) return [];
 
-        rows = resolveScopeRows(card.entity, card.scope, card.snapshot)
+        rows = resolveScopeRows(card.entity, card.scope, view, card.snapshot)
             .map((row) => {
-                const value = getMetricValue(row, metricColumn);
+                const value = getMetricValue(row, metricColumn, view);
                 if (card.entity === "alliance") {
                     return {
                         label:
@@ -1824,16 +2218,19 @@ export function createConflictGridDataset(options: {
             return value;
         }
 
-        const metricColumn = metricColumnByKey.get(card.metric);
+        const view = resolveAnalyticsView(viewConfig);
+        const metricColumn = getMetricColumnSpec(view, card.metric);
         if (!metricColumn) return null;
-        const rows = resolveScopeRows(card.entity, card.scope, card.snapshot);
+        const rows = resolveScopeRows(card.entity, card.scope, view, card.snapshot);
         if (rows.length === 0) return null;
-        const values = rows.map((row) => getMetricValue(row, metricColumn));
+        const values = rows.map((row) => getMetricValue(row, metricColumn, view));
 
         if (card.normalizeBy) {
-            const normalizeColumn = metricColumnByKey.get(card.normalizeBy);
+            const normalizeColumn = getMetricColumnSpec(view, card.normalizeBy);
             if (!normalizeColumn) return null;
-            const denominators = rows.map((row) => getMetricValue(row, normalizeColumn));
+            const denominators = rows.map((row) =>
+                getMetricValue(row, normalizeColumn, view)
+            );
             if (card.aggregation === "sum") {
                 const numerator = values.reduce((sum, value) => sum + value, 0);
                 const denominator = denominators.reduce(

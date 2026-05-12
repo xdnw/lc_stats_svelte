@@ -16,7 +16,6 @@
         CompositeConflictGridSession,
     } from "$lib/compositeConflictGrid/types";
     import { createConflictGridProvider } from "$lib/conflictGrid/conflictGridProvider";
-    import type { ConflictGridScopeConfig } from "$lib/conflictGrid/protocol";
     import DataGrid from "$lib/grid/DataGrid.svelte";
     import {
         parseGridPageSizeQueryState,
@@ -39,13 +38,8 @@
     import type { CompositeMergeDiagnostics } from "$lib/compositeMerge";
     import {
         normalizeConflictLayoutColumns,
-        parseConflictLayoutQuery,
         serializeConflictLayoutQuery,
     } from "$lib/conflictLayoutQueryState";
-    import {
-        filterConflictCustomColumnsForLayout,
-        getConflictCustomColumnIdsForLayout,
-    } from "$lib/conflictCustomColumns";
     import {
         layoutTabFromIndex,
     } from "$lib/conflictTabs";
@@ -60,8 +54,18 @@
         createDefaultConflictTableLayoutState,
         detectConflictTableLayoutPresetKey,
         isConflictTableDefaultPresetState,
-        isConflictTableLayoutStateEqual,
     } from "$lib/conflictTablePresets";
+    import {
+        applyConflictTableColumnPreset,
+        applyConflictTableGridStateChange,
+        applyConflictTableLayoutPreset,
+        applyConflictTableLayoutSelection,
+        buildConflictTableGridInitialState,
+        buildConflictTableViewConfig,
+        getConflictTableActiveCustomColumnIds,
+        getConflictTableCustomColumnsForGrid,
+        parseConflictTableRouteState,
+    } from "$lib/conflictTableRouteState";
 
     const Layout = {
         COALITION: 0,
@@ -145,28 +149,14 @@
                       layoutState.layout,
                       DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.columns,
                       {
-                          customColumnIds: activeCustomColumnIds(),
+                          customColumnIds: getConflictTableActiveCustomColumnIds(layoutState),
                       },
                   ),
-                  getViewConfig: () => ({
-                      ...(() => {
-                          const scope: ConflictGridScopeConfig | null =
-                              layoutState.statsMode === "scoped" && layoutState.scopeEntity
-                                  ? {
-                                      entity: layoutState.scopeEntity,
-                                      coalitionEntityIds: [
-                                          [...layoutState.scopedIdsByCoalition[0]],
-                                          [...layoutState.scopedIdsByCoalition[1]],
-                                      ],
-                                  }
-                                  : null;
-                          return {
-                              statsMode: layoutState.statsMode,
-                              scope,
-                          };
-                      })(),
-                      customColumns: getCustomColumnsForGrid(),
-                  }),
+                  getViewConfig: () =>
+                      buildConflictTableViewConfig({
+                          layoutState,
+                          customColumnsForGrid: getConflictTableCustomColumnsForGrid(layoutState),
+                      }),
               });
 
     function scopedStorageKey(aid: number | null): string {
@@ -186,41 +176,11 @@
         loadErrorDetails = [];
     }
 
-    function activeCustomColumnIds(): string[] {
-        return getConflictCustomColumnIdsForLayout(
-            layoutState.layout,
-            layoutState.customColumns,
-        );
-    }
-
-    function getCustomColumnsForGrid() {
-        return filterConflictCustomColumnsForLayout(
-            layoutState.layout,
-            layoutState.customColumns,
-        );
-    }
-
     function buildCompositeGridInitialState(): Partial<GridQueryState> {
-        const normalizedColumns = normalizeConflictLayoutColumns(
-            layoutState.layout,
-            layoutState.columns,
-            {
-                customColumnIds: activeCustomColumnIds(),
-            },
-        );
-        return {
-            sort: {
-                key: layoutState.sort,
-                dir: layoutState.order,
-            },
-            visibleColumnKeys: [...normalizedColumns],
-            columnOrderKeys: [...normalizedColumns],
-            pageIndex: 0,
-            pageSize: compositeGridPageSizePreference ?? 10,
-            filters: {},
-            expandedRowIds: [],
-            selectedRowIds: [],
-        };
+        return buildConflictTableGridInitialState({
+            layoutState,
+            pageSizePreference: compositeGridPageSizePreference,
+        });
     }
 
     function resetCompositeGridState(): void {
@@ -229,17 +189,7 @@
     }
 
     function parseLayoutFromQuery(query: URLSearchParams): void {
-        const nextLayoutState = parseConflictLayoutQuery(query, {
-            layout: Layout.COALITION,
-            sort: DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.sort,
-            order: "desc",
-            columns: [...DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.columns],
-            customColumns: [],
-            statsMode: "full",
-            scopeEntity: null,
-            scopedIdsByCoalition: [[], []],
-        });
-        layoutState = nextLayoutState;
+        layoutState = parseConflictTableRouteState(query);
     }
 
     function queryDefaults() {
@@ -278,34 +228,8 @@
         saveCurrentQueryParams(scopedStorageKey(selectedAllianceId));
     }
 
-    function isSameLayoutState(input: {
-        sort: string;
-        order: string;
-        columns: string[];
-        customColumns?: typeof layoutState.customColumns;
-    }): boolean {
-        return isConflictTableLayoutStateEqual(layoutState, {
-            sort: input.sort,
-            order: input.order === "asc" ? "asc" : "desc",
-            columns: input.columns,
-            customColumns: input.customColumns ?? [],
-        });
-    }
-
     function handleLayoutSelect(layout: number): void {
-        layoutState.layout =
-            layout === Layout.ALLIANCE
-                ? Layout.ALLIANCE
-                : layout === Layout.NATION
-                  ? Layout.NATION
-                  : Layout.COALITION;
-        layoutState.columns = normalizeConflictLayoutColumns(
-            layoutState.layout,
-            layoutState.columns,
-            {
-                customColumnIds: activeCustomColumnIds(),
-            },
-        );
+        layoutState = applyConflictTableLayoutSelection(layoutState, layout);
         resetCompositeGridState();
         syncQueryAndStorage(true);
     }
@@ -313,74 +237,31 @@
     function applyLayoutPresetKey(key: string): void {
         const preset = layoutPresets[key];
         if (!preset) return;
-        const nextOrder: "asc" | "desc" = preset.order === "asc" ? "asc" : "desc";
-        const nextColumns = normalizeConflictLayoutColumns(
-            layoutState.layout,
-            preset.columns,
-            {
-                customColumnIds: [],
-            },
-        );
-        if (
-            isSameLayoutState({
-                sort: preset.sort,
-                order: nextOrder,
-                columns: nextColumns,
-                customColumns: [],
-            })
-        ) {
+        const { changed, nextState } = applyConflictTableLayoutPreset({
+            layoutState,
+            preset,
+        });
+        if (!changed) {
             return;
         }
 
-        layoutState.columns = nextColumns;
-        layoutState.sort = preset.sort;
-        layoutState.order = nextOrder;
-        layoutState.customColumns = [];
+        layoutState = nextState;
         selectedLayoutPresetKey = key;
         resetCompositeGridState();
         syncQueryAndStorage(true);
     }
 
     function handleColumnPresetLoad(preset: ColumnPreset): void {
-        const nextCustomColumns = Array.isArray(preset.customColumns)
-            ? [...preset.customColumns]
-            : [];
-        const nextSort = preset.sort || layoutState.sort;
-        const nextOrder: "asc" | "desc" =
-            preset.order === "asc"
-                ? "asc"
-                : preset.order === "desc"
-                  ? "desc"
-                  : layoutState.order;
-        const nextColumns = Array.isArray(preset.columns)
-            ? normalizeConflictLayoutColumns(layoutState.layout, preset.columns, {
-                customColumnIds: getConflictCustomColumnIdsForLayout(
-                    layoutState.layout,
-                    nextCustomColumns,
-                ),
-            })
-            : normalizeConflictLayoutColumns(layoutState.layout, layoutState.columns, {
-                customColumnIds: getConflictCustomColumnIdsForLayout(
-                    layoutState.layout,
-                    nextCustomColumns,
-                ),
-            });
-
-        const noLayoutChange = isSameLayoutState({
-            sort: nextSort,
-            order: nextOrder,
-            columns: nextColumns,
-            customColumns: nextCustomColumns,
+        const { changed, nextState } = applyConflictTableColumnPreset({
+            layoutState,
+            preset,
         });
 
-        layoutState.columns = nextColumns;
-        layoutState.sort = nextSort;
-        layoutState.order = nextOrder;
-        layoutState.customColumns = nextCustomColumns;
+        layoutState = nextState;
         selectedLayoutPresetKey = detectConflictTableLayoutPresetKey(layoutState);
         resetCompositeGridState();
 
-        if (!noLayoutChange) {
+        if (changed) {
             syncQueryAndStorage(true);
         }
     }
@@ -540,38 +421,22 @@
     function handleCompositeGridStateChange(
         event: CustomEvent<{ state: GridQueryState }>,
     ): void {
-        const state = event.detail.state;
-        const visible = new Set(state.visibleColumnKeys);
-        const orderedVisible = state.columnOrderKeys.filter((key) => visible.has(key));
-        const nextColumns = normalizeConflictLayoutColumns(
-            layoutState.layout,
-            orderedVisible.length > 0 ? orderedVisible : layoutState.columns,
-            {
-                customColumnIds: activeCustomColumnIds(),
-            },
-        );
-        const nextSort = state.sort?.key ?? DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.sort;
-        const nextOrder: "asc" | "desc" = state.sort?.dir === "asc" ? "asc" : "desc";
-        const nextPageSize = state.pageSize === 10 ? null : state.pageSize;
-        const layoutChanged = !isSameLayoutState({
-            sort: nextSort,
-            order: nextOrder,
-            columns: nextColumns,
-            customColumns: layoutState.customColumns,
+        const result = applyConflictTableGridStateChange({
+            layoutState,
+            state: event.detail.state,
+            pageSizePreference: compositeGridPageSizePreference,
         });
 
-        if (!layoutChanged && compositeGridPageSizePreference === nextPageSize) {
+        if (!result.changed) {
             return;
         }
 
-        if (layoutChanged) {
-            layoutState.columns = nextColumns;
-            layoutState.sort = nextSort;
-            layoutState.order = nextOrder;
+        if (result.layoutChanged) {
+            layoutState = result.nextLayoutState;
             selectedLayoutPresetKey = detectConflictTableLayoutPresetKey(layoutState);
         }
 
-        compositeGridPageSizePreference = nextPageSize;
+        compositeGridPageSizePreference = result.nextPageSizePreference;
         syncQueryAndStorage(true);
     }
 
