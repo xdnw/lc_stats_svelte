@@ -9,7 +9,6 @@ import {
 describe("conflictTabs", () => {
     it("resolves active route tab from pathname", () => {
         expect(resolveActiveTabFromUrl(new URL("https://example.com/conflict?id=123&layout=alliance"), "single")).toBe("alliance");
-        expect(resolveActiveTabFromUrl(new URL("https://example.com/aava?id=123"), "single")).toBe("aava");
         expect(resolveActiveTabFromUrl(new URL("https://example.com/metric-time?id=123"), "single")).toBe("metric-time");
         expect(resolveActiveTabFromUrl(new URL("https://example.com/conflicts/view?ids=10.20&aid=7&layout=nation"), "composite")).toBe("nation");
     });
@@ -24,7 +23,7 @@ describe("conflictTabs", () => {
         ).toBeNull();
 
         expect(
-            buildTabHref("aava", {
+            buildTabHref("metric-time", {
                 routeKind: "composite",
                 compositeIds: ["123"],
                 selectedAllianceId: 5,
@@ -43,13 +42,13 @@ describe("conflictTabs", () => {
         ).toBe("/base/conflict?id=123&layout=nation");
 
         expect(
-            buildTabHref("aava", {
+            buildTabHref("metric-time", {
                 routeKind: "composite",
                 compositeIds: ["11", "22"],
                 selectedAllianceId: 9,
                 basePath: "/base",
             }),
-        ).toBe("/base/aava?ids=11%2C22&aid=9");
+        ).toBe("/base/metric-time?ids=11%2C22&aid=9");
     });
 
     it("preserves layout query params across composite tab hrefs", () => {
@@ -70,7 +69,7 @@ describe("conflictTabs", () => {
         );
 
         expect(
-            buildTabHref("aava", {
+            buildTabHref("metric-time", {
                 routeKind: "composite",
                 compositeIds: ["11", "22"],
                 selectedAllianceId: 9,
@@ -83,14 +82,13 @@ describe("conflictTabs", () => {
                 },
             }),
         ).toBe(
-            "/base/aava?conflictLayout=nation&conflictSort=net%3Adamage&conflictOrder=desc&conflictColumns=name.net%3Adamage.off%3Awars&ids=11%2C22&aid=9",
+            "/base/metric-time?conflictLayout=nation&conflictSort=net%3Adamage&conflictOrder=desc&conflictColumns=name.net%3Adamage.off%3Awars&ids=11%2C22&aid=9",
         );
     });
 
     it("centralizes disabled defaults and capability overrides", () => {
         expect(resolveDisabledTabs({}, "composite")).toEqual(["metric-time", "tiering", "bubble", "chord"]);
-        expect(resolveDisabledTabs({ aava: false, bubble: true }, "composite")).toEqual([
-            "aava",
+        expect(resolveDisabledTabs({ bubble: true }, "composite")).toEqual([
             "metric-time",
             "tiering",
             "chord",

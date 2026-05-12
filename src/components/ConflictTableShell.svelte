@@ -2,6 +2,7 @@
     import { onDestroy, tick } from "svelte";
     import type { ColumnPreset } from "$lib/columnPresets";
     import type { ConflictTab, ConflictTabCapabilities, ConflictRouteKind } from "$lib/conflictTabs";
+    import type { ConflictGridStatsMode } from "$lib/conflictGrid/protocol";
     import type { ConflictReturnQuery } from "$lib/conflictReturnQuery";
     import GridLoadingShell from "$lib/grid/GridLoadingShell.svelte";
     import type {
@@ -12,6 +13,7 @@
     import { buildStringSelectionItems, firstSelectedString, validateSingleSelection } from "$lib/selectionModalHelpers";
     import type { ConflictCustomColumnConfig } from "$lib/conflictCustomColumns";
     import type { SharedKpiConfig } from "$lib/kpi";
+    import AllianceFilterModal from "./AllianceFilterModal.svelte";
     import ConflictRouteTabs from "./ConflictRouteTabs.svelte";
     import ShareResetBar from "./ShareResetBar.svelte";
 
@@ -34,7 +36,25 @@
     export let capabilities: ConflictTabCapabilities = {};
     export let preservedQuery: ConflictReturnQuery | null = null;
 
+    type AllianceScopeCoalition = {
+        name?: string;
+        alliance_ids: number[];
+        alliance_names?: Array<string | null | undefined>;
+    };
+
     export let compactControls = false;
+    export let statsMode: ConflictGridStatsMode = "full";
+    export let enableScopedAllianceMode = false;
+    export let onStatsModeChange:
+        | ((mode: ConflictGridStatsMode) => void)
+        | null = null;
+    export let allianceScopeCoalitions: AllianceScopeCoalition[] = [];
+    export let scopedAllianceIdsByCoalition: [number[], number[]] = [[], []];
+    export let onScopedAllianceIdsChange:
+        | ((coalitionIndex: 0 | 1, ids: number[]) => void)
+        | null = null;
+    export let scopedModeDescription =
+        "Scoped matchup stats change the numbers. The Alliance name filter only changes which rows stay visible.";
     export let layoutPresetKeys: string[] = [];
     export let selectedLayoutPresetKey: string | null = null;
     export let onLayoutPresetSelect: ((key: string) => void) | null = null;
@@ -153,6 +173,34 @@
         onGridError?.(event);
     }
 
+    function scopeSelectionSummary(coalitionIndex: 0 | 1): string {
+        const selectedIds = scopedAllianceIdsByCoalition[coalitionIndex] ?? [];
+        const coalition = allianceScopeCoalitions[coalitionIndex];
+        if (!coalition || selectedIds.length === 0) {
+            return `Coalition ${coalitionIndex + 1} scope: all alliances`;
+        }
+
+        if (selectedIds.length === 1) {
+            const selectedId = selectedIds[0];
+            const selectedIndex = coalition.alliance_ids.indexOf(selectedId);
+            const selectedName = coalition.alliance_names?.[selectedIndex] ?? null;
+            return `Coalition ${coalitionIndex + 1} scope: ${selectedName ?? selectedId}`;
+        }
+
+        return `Coalition ${coalitionIndex + 1} scope: ${selectedIds.length} alliances`;
+    }
+
+    function handleStatsModeClick(nextMode: ConflictGridStatsMode): void {
+        onStatsModeChange?.(nextMode);
+    }
+
+    function handleScopeCommit(
+        coalitionIndex: 0 | 1,
+        event: CustomEvent<{ ids: number[] }>,
+    ): void {
+        onScopedAllianceIdsChange?.(coalitionIndex, event.detail.ids);
+    }
+
     $: if (enablePresetOverflowMenu && layoutPresetViewportEl && layoutPresetButtonsEl) {
         void tick().then(() => {
             connectLayoutPresetObserver();
@@ -265,6 +313,58 @@
     </li>
 </ul>
 
+{#if enableScopedAllianceMode && currentLayout === 1}
+    <div class="ux-conflict-scope-shell ux-surface p-2 mb-2">
+        <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-2">
+            <div class="fw-bold">Alliance stats mode</div>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Alliance stats mode">
+                <button
+                    class="btn ux-layout-preset-button"
+                    class:is-active={statsMode === "full"}
+                    type="button"
+                    on:click={() => handleStatsModeClick("full")}>Full conflict stats</button
+                >
+                <button
+                    class="btn ux-layout-preset-button"
+                    class:is-active={statsMode === "scoped"}
+                    type="button"
+                    on:click={() => handleStatsModeClick("scoped")}>Scoped matchup stats</button
+                >
+            </div>
+        </div>
+
+        {#if statsMode === "scoped"}
+            <p class="ux-muted mb-2">{scopedModeDescription}</p>
+            <div class="d-flex gap-2 flex-wrap">
+                <AllianceFilterModal
+                    title="Coalition 1 scope"
+                    description="Choose the Coalition 1 alliances included in scoped matchup stats. Leaving this empty keeps all Coalition 1 alliances in scope."
+                    coalitions={allianceScopeCoalitions}
+                    selectedIds={scopedAllianceIdsByCoalition[0]}
+                    mode="coalition-scoped"
+                    coalitionIndex={0}
+                    validationMode="none"
+                    buttonLabel={scopeSelectionSummary(0)}
+                    size="sm"
+                    on:commit={(event) => handleScopeCommit(0, event)}
+                />
+                <AllianceFilterModal
+                    title="Coalition 2 scope"
+                    description="Choose the Coalition 2 alliances included in scoped matchup stats. Leaving this empty keeps all Coalition 2 alliances in scope."
+                    coalitions={allianceScopeCoalitions}
+                    selectedIds={scopedAllianceIdsByCoalition[1]}
+                    mode="coalition-scoped"
+                    coalitionIndex={1}
+                    validationMode="none"
+                    buttonLabel={scopeSelectionSummary(1)}
+                    size="sm"
+                    on:commit={(event) => handleScopeCommit(1, event)}
+                />
+            </div>
+        {/if}
+    </div>
+{/if}
+
 <slot name="beforeGrid" />
 
 {#if provider}
@@ -335,5 +435,9 @@
         .layout-preset-slot {
             flex: 1 1 100%;
         }
+    }
+
+    .ux-conflict-scope-shell {
+        display: block;
     }
 </style>

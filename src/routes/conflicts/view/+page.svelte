@@ -9,7 +9,6 @@
     import ConflictKpiSection from "../../../components/ConflictKpiSection.svelte";
     import ConflictTableShell from "../../../components/ConflictTableShell.svelte";
     import Progress from "../../../components/Progress.svelte";
-    import { getAavaMetricLabel } from "$lib/aava";
     import { appConfig as config } from "$lib/appConfig";
     import { createCompositeConflictGridSession } from "$lib/compositeConflictGrid/session";
     import type {
@@ -78,7 +77,13 @@
         type WidgetEntity,
         type WidgetScope,
     } from "$lib/kpi";
-    import { yieldToMain } from "$lib/misc";
+    import { scheduleWhenIdle, yieldToMain } from "$lib/misc";
+
+    type AllianceScopeCoalition = {
+        name?: string;
+        alliance_ids: number[];
+        alliance_names?: Array<string | null | undefined>;
+    };
     import {
         CONFLICT_TABLE_LAYOUT_PRESETS,
         CONFLICT_TABLE_LAYOUT_PRESET_KEYS,
@@ -228,11 +233,11 @@
     let layoutState = createDefaultConflictTableLayoutState();
     let selectedLayoutPresetKey: string | null = DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET_KEY;
     let lastParsedUrlSearch = "";
+    let allianceScopeCoalitions: AllianceScopeCoalition[] = [];
     const compositeKpiCollapseStorageKey = () =>
         `lc_stats:conflicts:${data.signature}:kpi-collapsed`;
 
     $: compositeTabCapabilities = {
-        aava: mergeDiagnostics ? mergeDiagnostics.aavaCapable : true,
         tiering: false,
         bubble: false,
         chord: false,
@@ -410,7 +415,7 @@
     }
 
     function parseLayoutFromQuery(query: URLSearchParams): void {
-        layoutState = parseConflictTableRouteState(query);
+        layoutState = parseConflictTableRouteState(query, layoutState);
     }
 
     function queryDefaults() {
@@ -459,6 +464,40 @@
 
     function handleLayoutSelect(layout: number): void {
         layoutState = applyConflictTableLayoutSelection(layoutState, layout);
+        resetCompositeGridState();
+        syncQueryAndStorage({ replace: true });
+    }
+
+    function handleStatsModeChange(nextMode: "full" | "scoped"): void {
+        if (layoutState.statsMode === nextMode) {
+            return;
+        }
+
+        layoutState = {
+            ...layoutState,
+            statsMode: nextMode,
+            scopeEntity: layoutState.scopeEntity ?? "alliance",
+        };
+        resetCompositeGridState();
+        syncQueryAndStorage({ replace: true });
+    }
+
+    function handleScopedAllianceIdsChange(
+        coalitionIndex: 0 | 1,
+        ids: number[],
+    ): void {
+        const nextScopedIdsByCoalition: [number[], number[]] = [
+            [...layoutState.scopedIdsByCoalition[0]],
+            [...layoutState.scopedIdsByCoalition[1]],
+        ];
+        nextScopedIdsByCoalition[coalitionIndex] = [...ids];
+
+        layoutState = {
+            ...layoutState,
+            statsMode: "scoped",
+            scopeEntity: "alliance",
+            scopedIdsByCoalition: nextScopedIdsByCoalition,
+        };
         resetCompositeGridState();
         syncQueryAndStorage({ replace: true });
     }
@@ -939,7 +978,6 @@
         presentation: {
             presetCardLabels: PRESET_CARD_LABELS,
             trimHeader: (metric) => metricTitleByKey[metric] ?? metric,
-            getAavaMetricLabel,
         },
     };
 
@@ -989,6 +1027,22 @@
         } catch {
             // Prewarm is opportunistic; route bootstrap already succeeded.
         }
+    }
+
+    function queueCompositeAllianceScopeWarm(
+        client: NonNullable<typeof compositeGridClient>,
+        activeLayout: number,
+        requestId: number,
+    ): void {
+        if (activeLayout !== Layout.ALLIANCE) return;
+
+        scheduleWhenIdle(() => {
+            if (requestId !== mergeRequestId) return;
+            if (compositeGridClient !== client) return;
+            void client.scopeWarm("alliance").catch(() => {
+                // Scope-source warm is opportunistic after bootstrap succeeds.
+            });
+        }, { timeout: 1500, fallbackDelayMs: 160 });
     }
 
     function destroyCompositeClient(): void {
@@ -1067,6 +1121,11 @@
                 layoutState.layout,
                 requestId,
             );
+            queueCompositeAllianceScopeWarm(
+                client,
+                layoutState.layout,
+                requestId,
+            );
         } catch (error: unknown) {
             if (requestId !== mergeRequestId) return;
             destroyCompositeClient();
@@ -1133,6 +1192,12 @@
         compositeGridPageSizePreference = result.nextPageSizePreference;
         syncQueryAndStorage({ replace: true });
     }
+
+    $: allianceScopeCoalitions = (compositeConflictMeta?.coalitions ?? []).map((coalition) => ({
+        name: coalition.name,
+        alliance_ids: coalition.alliances.map((alliance) => alliance.id),
+        alliance_names: coalition.alliances.map((alliance) => alliance.name),
+    }));
 
     function handleCompositeGridReady(
         event: CustomEvent<{ bootstrap: GridBootstrapResult }>,
@@ -1201,7 +1266,7 @@
     onMount(() => {
         kpiCollapsed = localStorage.getItem(compositeKpiCollapseStorageKey()) === "1";
         applySavedQueryParamsIfMissing(
-            ["aid", "layout", "sort", "order", "columns", "cc", "kpiw", "grid"],
+            ["aid", "layout", "sort", "order", "columns", "cc", "stats", "scope", "sc0", "sc1", "kpiw", "grid"],
             ["ids"],
             scopedStorageKey(data.selectedAllianceId),
         );
@@ -1353,6 +1418,12 @@
                 capabilities={compositeTabCapabilities}
                 preservedQuery={preservedLayoutQuery}
                 currentLayout={layoutState.layout}
+                statsMode={layoutState.statsMode}
+                enableScopedAllianceMode={true}
+                onStatsModeChange={handleStatsModeChange}
+                {allianceScopeCoalitions}
+                scopedAllianceIdsByCoalition={layoutState.scopedIdsByCoalition}
+                onScopedAllianceIdsChange={handleScopedAllianceIdsChange}
                 onLayoutSelect={handleLayoutSelect}
                 layoutPresetKeys={layoutPresetKeys}
                 {selectedLayoutPresetKey}
@@ -1426,7 +1497,6 @@
                         {formatKpiNumber}
                         {metricLabel}
                         {widgetScopeLabel}
-                        {getAavaMetricLabel}
                         on:toggleCollapse={toggleKpiCollapsed}
                         on:startDrag={(event) => startWidgetDrag(event.detail.id)}
                         on:endDrag={endWidgetDrag}
@@ -1448,12 +1518,6 @@
                     <div class="alert alert-info py-2 mt-2">
                         Composite graph tabs are disabled until merged graph data is available.
                     </div>
-
-                    {#if mergeDiagnostics && !mergeDiagnostics.aavaCapable}
-                        <div class="alert alert-warning py-2 mt-2">
-                            AA vs AA is disabled: {mergeDiagnostics.aavaIncompatibilities.join(" ")}
-                        </div>
-                    {/if}
 
                     {#if mergeDiagnostics}
                         <div class="ux-surface p-2 mb-2">
@@ -1522,10 +1586,6 @@
                     {widgetManagerLabel}
                     {metricLabel}
                     {metricDescription}
-                    showAavaHint={Boolean(mergeDiagnostics?.aavaCapable && selectedAllianceId != null)}
-                    aavaHref={selectedAllianceId == null
-                        ? null
-                        : `${base}/aava?ids=${encodeURIComponent(encodeCompositeSelectionIds(data.conflictIds))}&aid=${selectedAllianceId}`}
                     on:close={closeKpiBuilderModal}
                     on:removeWidget={(event) => kpiWidgetActions.removeWidget(event.detail.id)}
                     on:moveWidget={(event) =>

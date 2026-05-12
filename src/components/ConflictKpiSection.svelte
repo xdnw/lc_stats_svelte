@@ -42,7 +42,6 @@
     export let formatKpiNumber: (value: number | null | undefined) => string;
     export let metricLabel: (metric: string) => string;
     export let widgetScopeLabel: (widget: ConflictKPIWidget) => string;
-    export let getAavaMetricLabel: (metric: string, header: string) => string;
 
     const dispatch = createEventDispatcher<KpiSectionEvents>();
 </script>
@@ -139,9 +138,7 @@
                             <div class="ux-kpi-card-label">
                                 Top {card.limit}
                                 {card.entity}s by
-                                {card.source === "aava"
-                                    ? getAavaMetricLabel(card.metric, card.aavaSnapshot?.header ?? "wars")
-                                    : metricLabel(card.metric)}
+                                {metricLabel(card.metric)}
                                 ({widgetScopeLabel(card)})
                             </div>
                             {#if rankingRowsByWidgetId[card.id] === undefined && !secondaryReady}
@@ -189,18 +186,9 @@
                             <div class="ux-kpi-card-label">
                                 {card.aggregation.toUpperCase()}
                                 {card.entity}
-                                {card.source === "aava"
-                                    ? getAavaMetricLabel(card.metric, card.aavaSnapshot?.header ?? "wars")
-                                    : metricLabel(card.metric)}
+                                {metricLabel(card.metric)}
                                 {card.normalizeBy
-                                    ? ` per ${
-                                          card.source === "aava"
-                                              ? getAavaMetricLabel(
-                                                    card.normalizeBy,
-                                                    card.aavaSnapshot?.header ?? "wars",
-                                                )
-                                              : metricLabel(card.normalizeBy)
-                                      }`
+                                    ? ` per ${metricLabel(card.normalizeBy)}`
                                     : ""}
                                 ({widgetScopeLabel(card)})
                             </div>

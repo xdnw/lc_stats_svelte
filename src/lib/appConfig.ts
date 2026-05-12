@@ -1,8 +1,6 @@
-import * as publicEnv from "$env/static/public";
-
-const staticPublicEnv = publicEnv as Partial<
-    Record<"PUBLIC_API_ORIGIN" | "PUBLIC_DATA_ORIGIN" | "PUBLIC_LEGACY_SEARCH_PAGE_ORIGIN", string>
->;
+function readPublicEnvValue(value: unknown): string | undefined {
+    return typeof value === "string" ? value : undefined;
+}
 
 export type AppVersion = {
     conflicts: number;
@@ -13,7 +11,6 @@ export type AppVersion = {
 export type AppRoutes = {
     conflicts: string;
     conflict: string;
-    aava: string;
     tiering: string;
     bubble: string;
     chord: string;
@@ -48,11 +45,11 @@ function normalizeOrigin(value: string | undefined, fallback: string): string {
 }
 
 function readPublicApiOrigin(): string | undefined {
-    return staticPublicEnv.PUBLIC_API_ORIGIN;
+    return readPublicEnvValue(__PUBLIC_API_ORIGIN__);
 }
 
 function readPublicLegacySearchPageOrigin(): string | undefined {
-    return staticPublicEnv.PUBLIC_LEGACY_SEARCH_PAGE_ORIGIN;
+    return readPublicEnvValue(__PUBLIC_LEGACY_SEARCH_PAGE_ORIGIN__);
 }
 
 function normalizeDataOrigin(value?: string): string {
@@ -60,13 +57,12 @@ function normalizeDataOrigin(value?: string): string {
 }
 
 function readPublicDataOrigin(): string | undefined {
-    return staticPublicEnv.PUBLIC_DATA_ORIGIN;
+    return readPublicEnvValue(__PUBLIC_DATA_ORIGIN__);
 }
 
 export const appRoutes: AppRoutes = {
     conflicts: "conflicts",
     conflict: "conflict",
-    aava: "aava",
     tiering: "tiering",
     bubble: "bubble",
     chord: "chord",

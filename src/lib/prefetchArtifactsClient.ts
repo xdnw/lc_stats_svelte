@@ -2,6 +2,7 @@ export {
     warmBubbleDefaultArtifact,
     warmCompositeContextArtifact,
     warmConflictRouteArtifacts,
+    warmConflictScopeSourceArtifact,
     promoteArtifactTarget,
     warmBubbleRouteArtifacts,
     warmConflictPayload,

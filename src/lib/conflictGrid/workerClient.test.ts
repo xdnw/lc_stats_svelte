@@ -260,4 +260,26 @@ describe("warmConflictGridWorkerDataset", () => {
         expect(scopeWarmCalls[0]?.[1]).toMatchObject({ action: "scopeWarm", entity: "alliance" });
         expect(bootstrapCalls).toHaveLength(0);
     });
+
+    it("tracks warmed scope artifacts on the shared handle", async () => {
+        const workerClient = await import("./workerClient");
+
+        expect(workerClient.hasConflictGridScopeArtifact({
+            conflictId: "123",
+            version: "v1",
+            entity: "alliance",
+        })).toBe(false);
+
+        await workerClient.warmConflictGridScopeSource({
+            conflictId: "123",
+            version: "v1",
+            entity: "alliance",
+        });
+
+        expect(workerClient.hasConflictGridScopeArtifact({
+            conflictId: "123",
+            version: "v1",
+            entity: "alliance",
+        })).toBe(true);
+    });
 });

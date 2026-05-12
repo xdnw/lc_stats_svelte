@@ -1,5 +1,6 @@
 <script lang="ts">
     import "../../styles/conflict-shell.css";
+    import { afterNavigate } from "$app/navigation";
     import { base } from "$app/paths";
     import { onDestroy, onMount } from "svelte";
     import Breadcrumbs from "../../components/Breadcrumbs.svelte";
@@ -8,7 +9,6 @@
     import Icon from "../../components/Icon.svelte";
     import Progress from "../../components/Progress.svelte";
     import { appConfig as config } from "$lib/appConfig";
-    import { getAavaMetricLabel } from "$lib/aava";
     import {
         normalizeConflictLayoutColumns,
         serializeConflictLayoutQuery,
@@ -61,6 +61,7 @@
         DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET_KEY,
         createDefaultConflictTableLayoutState,
         detectConflictTableLayoutPresetKey,
+        isConflictTableLayoutStateEqual,
         isConflictTableDefaultPresetState,
     } from "$lib/conflictTablePresets";
     import {
@@ -111,6 +112,12 @@
     import {
         formatDatasetProvenance,
     } from "$lib/runtime";
+
+    type AllianceScopeCoalition = {
+        name?: string;
+        alliance_ids: number[];
+        alliance_names?: Array<string | null | undefined>;
+    };
 
     type ColumnPresetManagerComponent =
         typeof import("../../components/ColumnPresetManager.svelte").default;
@@ -218,6 +225,7 @@
         stripWidgetIds(DEFAULT_KPI_WIDGETS),
     );
     let selectedConflictGridRowIds: Array<string | number> = [];
+    let lastAppliedRouteQueryKey = "";
     let layoutChromeLoadPromise: Promise<void> | null = null;
     let kpiChromeLoadPromise: Promise<void> | null = null;
     let layoutPresetModalLoadPromise: Promise<void> | null = null;
@@ -228,6 +236,7 @@
     let conflictCoalitionModalPromise:
         | Promise<typeof import("$lib/conflictCoalitionModal")>
         | null = null;
+    let prefetchArtifactsPromise: Promise<typeof import("$lib/prefetchArtifactsClient")> | null = null;
     let timelineAssetsPromise: Promise<void> | null = null;
     let timelineChromeLoadPromise: Promise<void> | null = null;
     let timelineObserver: IntersectionObserver | null = null;
@@ -236,6 +245,7 @@
     let secondaryChromeScheduled = false;
 
     let postsData: { [key: string]: [number, string, number] } | null = null;
+    let allianceScopeCoalitions: AllianceScopeCoalition[] = [];
 
     const kpiCollapseStorageKey = () => `${getPageStorageKey()}:kpi-collapsed`;
     const VIS_TIMELINE_SCRIPT_ID = "visjs";
@@ -464,6 +474,14 @@
         await layoutChromeLoadPromise;
     }
 
+    function loadPrefetchArtifacts(): Promise<typeof import("$lib/prefetchArtifactsClient")> {
+        if (!prefetchArtifactsPromise) {
+            prefetchArtifactsPromise = import("$lib/prefetchArtifactsClient");
+        }
+
+        return prefetchArtifactsPromise;
+    }
+
     async function ensureKpiProviderLoaded(): Promise<void> {
         if (conflictKpiProvider) {
             return;
@@ -653,6 +671,28 @@
         });
     }
 
+    function queueAllianceScopeWarm(conflictIdForWarm: string): void {
+        if (_layoutData.layout !== ConflictGridLayout.ALLIANCE) return;
+
+        scheduleIdleWork(() => {
+            if (conflictIdForWarm !== conflictId) return;
+            void loadPrefetchArtifacts()
+                .then((prefetchArtifacts) => {
+                    prefetchArtifacts.warmConflictScopeSourceArtifact(conflictIdForWarm, {
+                        entity: "alliance",
+                        priority: "idle",
+                        reason: "route-conflict-idle-scope-alliance",
+                        routeTarget: "/conflict",
+                        intentStrength: "idle",
+                        crossRoute: false,
+                    });
+                })
+                .catch((error) => {
+                    console.warn("Failed to warm conflict alliance scope source", error);
+                });
+        });
+    }
+
     function buildConflictGridInitialState(): Partial<GridQueryState> {
         return buildConflictTableGridInitialState({
             layoutState: _layoutData,
@@ -696,12 +736,12 @@
         saveKpiConfig();
     }
 
-    function loadKpiWidgets(id: string, query: URLSearchParams): void {
+    function resolveKpiWidgets(id: string, query: URLSearchParams): KPIWidget[] {
         const stored = loadSharedKpiWidgets(id, makeKpiId);
-        kpiWidgets = stored ?? [...DEFAULT_KPI_WIDGETS];
+        let nextWidgets = stored ?? [...DEFAULT_KPI_WIDGETS];
 
         const decodedWidgets = decodeQueryParamValue("kpiw", query.get("kpiw"));
-        if (!decodedWidgets) return;
+        if (!decodedWidgets) return nextWidgets;
 
         try {
             const parsed = parseKpiWidgetsFromUrlWithId(
@@ -709,16 +749,52 @@
                 makeKpiId,
             );
             if (parsed.length > 0) {
-                kpiWidgets = parsed;
+                nextWidgets = parsed;
             }
         } catch (error) {
             console.warn("Failed to parse KPI widgets from URL", error);
         }
+
+        return nextWidgets;
     }
 
-    function loadLayoutFromQuery(query: URLSearchParams): void {
-        _layoutData = parseConflictTableRouteState(query);
-        selectedLayoutPresetKey = detectLayoutPresetKey();
+    function buildRouteQueryKey(query: URLSearchParams): string {
+        return query.toString();
+    }
+
+    function applyRouteQueryState(id: string, query: URLSearchParams): void {
+        const nextLayoutData = parseConflictTableRouteState(query, _layoutData);
+        const nextPageSizePreference = parseGridPageSizeQueryState(
+            decodeQueryParamValue("grid", query.get("grid")),
+        );
+        const nextKpiWidgets = resolveKpiWidgets(id, query);
+        const layoutChanged =
+            _layoutData.layout !== nextLayoutData.layout ||
+            !isConflictTableLayoutStateEqual(_layoutData, nextLayoutData);
+        const pageSizeChanged =
+            conflictGridPageSizePreference !== nextPageSizePreference;
+        const kpiChanged =
+            getKpiWidgetSignature(kpiWidgets) !==
+            getKpiWidgetSignature(nextKpiWidgets);
+
+        lastAppliedRouteQueryKey = buildRouteQueryKey(query);
+
+        if (layoutChanged) {
+            _layoutData = nextLayoutData;
+            selectedLayoutPresetKey = detectLayoutPresetKey();
+        }
+
+        if (pageSizeChanged) {
+            conflictGridPageSizePreference = nextPageSizePreference;
+        }
+
+        if (kpiChanged) {
+            kpiWidgets = nextKpiWidgets;
+        }
+
+        if (layoutChanged || pageSizeChanged) {
+            resetConflictGridState();
+        }
     }
 
     function getConflictGridViewConfig(): ConflictGridViewConfig {
@@ -878,35 +954,15 @@
     }
 
     function widgetMetricLabel(widget: RankingCard | MetricCard): string {
-        if (widget.source === "aava") {
-            return getAavaMetricLabel(
-                widget.metric,
-                widget.aavaSnapshot?.header ?? "wars",
-            );
-        }
         return metricLabel(widget.metric);
     }
 
     function widgetNormalizeLabel(widget: MetricCard): string | null {
         if (!widget.normalizeBy) return null;
-        if (widget.source === "aava") {
-            return getAavaMetricLabel(
-                widget.normalizeBy,
-                widget.aavaSnapshot?.header ?? "wars",
-            );
-        }
         return metricLabel(widget.normalizeBy);
     }
 
     function widgetScopeLabel(widget: ConflictKPIWidget): string {
-        if (
-            (widget.kind === "ranking" || widget.kind === "metric") &&
-            widget.source === "aava"
-        ) {
-            const snapshotLabel = widget.aavaSnapshot?.label || "AAvA snapshot";
-            const header = widget.aavaSnapshot?.header || "wars";
-            return `AAvA (${snapshotLabel} · ${header})`;
-        }
         if (widget.kind === "preset") return "Preset";
         return scopeLabelFromState(widget.scope, widget.snapshot);
     }
@@ -960,7 +1016,6 @@
         presentation: {
             presetCardLabels: PRESET_CARD_LABELS,
             trimHeader: metricLabel,
-            getAavaMetricLabel,
         },
     };
 
@@ -1141,6 +1196,40 @@
         selectedLayoutPresetKey = detectLayoutPresetKey();
         resetConflictGridState();
         syncUrlState({ clearLayoutSortAndColumns: true, persist: true });
+    }
+
+    function handleStatsModeChange(nextMode: "full" | "scoped"): void {
+        if (_layoutData.statsMode === nextMode) {
+            return;
+        }
+
+        _layoutData = {
+            ..._layoutData,
+            statsMode: nextMode,
+            scopeEntity: _layoutData.scopeEntity ?? "alliance",
+        };
+        resetConflictGridState();
+        syncUrlState({ replace: true, persist: true });
+    }
+
+    function handleScopedAllianceIdsChange(
+        coalitionIndex: 0 | 1,
+        ids: number[],
+    ): void {
+        const nextScopedIdsByCoalition: [number[], number[]] = [
+            [..._layoutData.scopedIdsByCoalition[0]],
+            [..._layoutData.scopedIdsByCoalition[1]],
+        ];
+        nextScopedIdsByCoalition[coalitionIndex] = [...ids];
+
+        _layoutData = {
+            ..._layoutData,
+            statsMode: "scoped",
+            scopeEntity: "alliance",
+            scopedIdsByCoalition: nextScopedIdsByCoalition,
+        };
+        resetConflictGridState();
+        syncUrlState({ replace: true, persist: true });
     }
 
     function resetFilters(): void {
@@ -1340,6 +1429,7 @@
             metaReady = true;
             presetKpiReady = tableReady;
             updateSecondaryReady();
+            queueAllianceScopeWarm(id);
             endJourneySpan("journey.conflicts_to_conflict.dataFetch");
         } catch (error) {
             if (token !== latestLoadToken) return;
@@ -1356,11 +1446,7 @@
 
     function loadRouteForConflict(id: string, query: URLSearchParams): void {
         conflictId = id;
-        loadLayoutFromQuery(query);
-        conflictGridPageSizePreference = parseGridPageSizeQueryState(
-            decodeQueryParamValue("grid", query.get("grid")),
-        );
-        loadKpiWidgets(id, query);
+        applyRouteQueryState(id, query);
         ensureJourneySpan("journey.conflicts_to_conflict.routeTransition", {
             mode: "direct",
             conflictId: id,
@@ -1371,6 +1457,30 @@
         void ensureDataGridLoaded();
         void beginConflictLoad(id);
     }
+
+    afterNavigate(({ to }) => {
+        if (!shellReady || !to?.url) {
+            return;
+        }
+
+        const query = to.url.searchParams;
+        const nextKey = buildRouteQueryKey(query);
+        if (nextKey === lastAppliedRouteQueryKey) {
+            return;
+        }
+
+        const id = (query.get("id") ?? "").trim();
+        if (!id) {
+            return;
+        }
+
+        if (id !== (conflictId ?? "").trim()) {
+            loadRouteForConflict(id, query);
+            return;
+        }
+
+        applyRouteQueryState(id, query);
+    });
 
     function retryLoad(): void {
         const query = getCurrentQueryParams();
@@ -1527,6 +1637,11 @@
     }
 
     $: currentLayoutLabel = conflictGridLayoutLabel(_layoutData.layout);
+    $: allianceScopeCoalitions = (conflictMeta?.coalitions ?? []).map((coalition) => ({
+        name: coalition.name,
+        alliance_ids: coalition.alliances.map((alliance) => alliance.id),
+        alliance_names: coalition.alliances.map((alliance) => alliance.name),
+    }));
     $: customColumnsForGrid = filterConflictCustomColumnsForLayout(
         _layoutData.layout,
         _layoutData.customColumns,
@@ -1603,7 +1718,7 @@
         kpiCollapsed = localStorage.getItem(kpiCollapseStorageKey()) === "1";
 
         bootstrapIdRouteLifecycle({
-            restoreParams: ["layout", "sort", "order", "columns", "cc", "kpiw", "grid"],
+            restoreParams: ["layout", "sort", "order", "columns", "cc", "stats", "scope", "sc0", "sc1", "kpiw", "grid"],
             preserveParams: ["id"],
             onMissingId: () => {
                 _loadError = "Missing conflict id in URL";
@@ -1679,6 +1794,12 @@
         activeTab={layoutTabFromIndex(_layoutData.layout)}
         routeKind="single"
         currentLayout={_layoutData.layout}
+        statsMode={_layoutData.statsMode}
+        enableScopedAllianceMode={true}
+        onStatsModeChange={handleStatsModeChange}
+        {allianceScopeCoalitions}
+        scopedAllianceIdsByCoalition={_layoutData.scopedIdsByCoalition}
+        onScopedAllianceIdsChange={handleScopedAllianceIdsChange}
         onLayoutSelect={handleClick}
         compactControls={true}
         {layoutPresetKeys}
@@ -1758,7 +1879,6 @@
                 {formatKpiNumber}
                 {metricLabel}
                 {widgetScopeLabel}
-                {getAavaMetricLabel}
                 on:toggleCollapse={toggleKpiCollapsed}
                 on:startDrag={(event) => startWidgetDrag(event.detail.id)}
                 on:endDrag={endWidgetDrag}
@@ -1823,8 +1943,6 @@
             {widgetManagerLabel}
             {metricLabel}
             {metricDescription}
-            showAavaHint={!!conflictId}
-            aavaHref={conflictId ? `aava?id=${conflictId}` : null}
             on:close={closeKpiBuilderModal}
             on:removeWidget={(event) => kpiWidgetActions.removeWidget(event.detail.id)}
             on:moveWidget={(event) =>

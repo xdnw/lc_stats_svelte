@@ -62,9 +62,12 @@ import type {
     WorkerVisibleBootstrapTimingBreakdown,
 } from "./workerDatasetProtocol";
 import {
+    hasConflictGridScopeArtifact,
     hasConflictGridWorkerArtifact,
+    warmConflictGridScopeSource,
     warmConflictGridWorkerDataset,
 } from "./conflictGrid/workerClient";
+import type { ConflictGridScopeEntity } from "./conflictGrid/protocol";
 import {
     DEFAULT_BUBBLE_AGGREGATION_MODE,
     type BubbleAggregationMode,
@@ -177,11 +180,13 @@ type SharedBubbleHandle = {
         graphData?: GraphData;
         contextKey?: string;
         requestId?: number;
+        suppressMissPerf?: boolean;
     }) => Promise<TraceBuildResult | null>;
     warmDefaultTrace: (options?: {
         graphData?: GraphData;
         contextKey?: string;
         requestId?: number;
+        suppressMissPerf?: boolean;
     }) => Promise<TraceBuildResult | null>;
 };
 
@@ -216,11 +221,13 @@ type SharedTieringHandle = {
         graphData?: GraphData;
         contextKey?: string;
         requestId?: number;
+        suppressMissPerf?: boolean;
     }) => Promise<TieringDataSetResponse | null>;
     warmDefaultDataset: (options?: {
         graphData?: GraphData;
         contextKey?: string;
         requestId?: number;
+        suppressMissPerf?: boolean;
     }) => Promise<TieringDataSetResponse | null>;
 };
 
@@ -616,11 +623,13 @@ function createSharedBubbleHandle(options: {
         graphData?: GraphData;
         contextKey?: string;
         requestId?: number;
+        suppressMissPerf?: boolean;
     }): Promise<TraceBuildResult | null> {
         return warmBubbleDefaultTrace({
             cacheKey: traceOptions.cacheKey,
             contextKey: traceOptions.contextKey,
             requestId: traceOptions.requestId,
+            suppressMissPerf: traceOptions.suppressMissPerf,
             compute: () =>
                 computeTrace({
                     metrics: traceOptions.metrics,
@@ -830,6 +839,7 @@ function createSharedBubbleHandle(options: {
         graphData?: GraphData;
         contextKey?: string;
         requestId?: number;
+        suppressMissPerf?: boolean;
     }): Promise<TraceBuildResult | null> {
         const cacheKey = buildBubbleTraceCacheKey({
             conflictId: options.conflictId,
@@ -845,6 +855,7 @@ function createSharedBubbleHandle(options: {
                 cacheKey,
                 contextKey: warmOptions?.contextKey,
                 requestId: warmOptions?.requestId,
+                suppressMissPerf: warmOptions?.suppressMissPerf,
                 compute: async () => {
                     const workerBootstrap = await bootstrapTraceThroughWorker({
                         metrics: DEFAULT_BUBBLE_METRICS,
@@ -864,6 +875,7 @@ function createSharedBubbleHandle(options: {
             graphData: warmOptions?.graphData,
             contextKey: warmOptions?.contextKey,
             requestId: warmOptions?.requestId,
+            suppressMissPerf: warmOptions?.suppressMissPerf,
         });
     }
 
@@ -981,11 +993,13 @@ function createSharedTieringHandle(options: {
         graphData?: GraphData;
         contextKey?: string;
         requestId?: number;
+        suppressMissPerf?: boolean;
     }): Promise<TieringDataSetResponse | null> {
         return warmTieringDefaultDataset({
             cacheKey: datasetOptions.cacheKey,
             contextKey: datasetOptions.contextKey,
             requestId: datasetOptions.requestId,
+            suppressMissPerf: datasetOptions.suppressMissPerf,
             compute: () =>
                 computeDataset({
                     metrics: datasetOptions.metrics,
@@ -1380,6 +1394,7 @@ function createSharedTieringHandle(options: {
         graphData?: GraphData;
         contextKey?: string;
         requestId?: number;
+        suppressMissPerf?: boolean;
     }): Promise<TieringDataSetResponse | null> {
         const graphData = warmOptions?.graphData ??
             await loadConflictGraphPayload({
@@ -1405,6 +1420,7 @@ function createSharedTieringHandle(options: {
             graphData,
             contextKey: warmOptions?.contextKey,
             requestId: warmOptions?.requestId,
+            suppressMissPerf: warmOptions?.suppressMissPerf,
         });
     }
 
@@ -1668,6 +1684,7 @@ export function createBubbleDefaultArtifactDescriptor(options: {
                 await handle.warmDefaultTrace({
                     contextKey: options.contextKey,
                     requestId: options.requestId,
+                    suppressMissPerf: true,
                 });
             } finally {
                 handle.scheduleReleaseIfIdle();
@@ -1718,6 +1735,7 @@ export function createTieringDefaultArtifactDescriptor(options: {
                 await handle.warmDefaultDataset({
                     contextKey: options.contextKey,
                     requestId: options.requestId,
+                    suppressMissPerf: true,
                 });
             } finally {
                 handle.scheduleReleaseIfIdle();
@@ -1765,6 +1783,45 @@ export function createConflictGridArtifactDescriptor(options: {
                 version,
                 layouts,
                 aggressive,
+            });
+        },
+    };
+}
+
+export function createConflictGridScopeArtifactDescriptor(options: {
+    conflictId: string;
+    entity: ConflictGridScopeEntity;
+    version?: string | number;
+}): ConflictArtifactDescriptor {
+    const version = options.version ?? config.version.conflict_data;
+
+    return {
+        key: `conflict-grid-scope:${buildConflictArtifactRegistryKey({ kind: "conflict", id: options.conflictId }, version)}:entity:${options.entity}`,
+        dependencyEdges: [
+            {
+                relation: "requires",
+                artifactKeys: [
+                    buildConflictPayloadArtifactKey(options.conflictId, version),
+                ],
+            },
+        ],
+        estimatedBytes: hasConflictPayloadArtifact({
+            conflictId: options.conflictId,
+            version,
+        })
+            ? 0
+            : CONFLICT_PAYLOAD_ESTIMATED_BYTES,
+        isFresh: () =>
+            hasConflictGridScopeArtifact({
+                conflictId: options.conflictId,
+                version,
+                entity: options.entity,
+            }),
+        warm: async () => {
+            await warmConflictGridScopeSource({
+                conflictId: options.conflictId,
+                version,
+                entity: options.entity,
             });
         },
     };

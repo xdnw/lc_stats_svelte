@@ -5,8 +5,9 @@ import path from 'node:path';
 import { chromium } from 'playwright';
 
 const buildDir = path.resolve('build');
-const overallTimeoutMs = 90000;
-const perfEventTimeoutMs = 45000;
+const overallTimeoutMs = 10000;
+const probeTimeoutMs = 4000;
+const perfEventTimeoutMs = 10000;
 const shouldReportColdLoadPerf = process.argv.includes('--report-perf');
 const PERF_EVENT_LIMIT = 12;
 const fatalAlertPatterns = [
@@ -686,6 +687,7 @@ async function findMetricTimeConflict(browser, baseUrl, conflictIds) {
 
   try {
     for (const conflictId of probeIds) {
+      console.log(`[verify:navigation] probing metric-time candidate ${conflictId}`);
       await page.goto(routes.buildUrl(`/metric-time?id=${conflictId}`), { waitUntil: 'domcontentloaded' });
       await page.waitForLoadState('load');
 
@@ -694,6 +696,8 @@ async function findMetricTimeConflict(browser, baseUrl, conflictIds) {
           page,
           page.locator('.metric-time-stage canvas').first(),
           `metric-time probe ${conflictId}`,
+          undefined,
+          probeTimeoutMs,
         );
       } catch {
         continue;
@@ -784,9 +788,9 @@ async function assertMetricTimeInteractions(page, label) {
   }
 }
 
-async function waitForSuccessOrFatal(page, successLocator, label, onReady) {
+async function waitForSuccessOrFatal(page, successLocator, label, onReady, timeoutMs = overallTimeoutMs) {
   try {
-    await successLocator.waitFor({ state: 'visible', timeout: overallTimeoutMs });
+    await successLocator.waitFor({ state: 'visible', timeout: timeoutMs });
   } catch {
     const alertTexts = (await page.locator('.alert.alert-danger').allTextContents())
       .map(normalizeAlertText);
@@ -815,7 +819,13 @@ async function gotoRoute(page, baseUrl, routePath, successLocator, label, option
   const startedAt = performance.now();
   await page.goto(routes.buildUrl(routePath), { waitUntil: 'domcontentloaded' });
   await page.waitForLoadState('load');
-  const readyValue = await waitForSuccessOrFatal(page, successLocator, label, options.onReady);
+  const readyValue = await waitForSuccessOrFatal(
+    page,
+    successLocator,
+    label,
+    options.onReady,
+    options.timeoutMs ?? overallTimeoutMs,
+  );
   return {
     readyDurationMs: roundMs(performance.now() - startedAt),
     readyValue,
@@ -824,6 +834,8 @@ async function gotoRoute(page, baseUrl, routePath, successLocator, label, option
 
 async function newReadyPage(browser, label) {
   const page = await browser.newPage();
+  page.setDefaultTimeout(overallTimeoutMs);
+  page.setDefaultNavigationTimeout(overallTimeoutMs);
   if (shouldReportColdLoadPerf) {
     await page.addInitScript(() => {
       try {
@@ -838,6 +850,58 @@ async function newReadyPage(browser, label) {
   return { page, pageErrors };
 }
 
+async function findScopedAllianceRoute(browser, baseUrl, conflictId) {
+  const { page, pageErrors } = await newReadyPage(browser, 'scoped-alliance-probe');
+
+  try {
+    await gotoRoute(
+      page,
+      baseUrl,
+      `/conflict?id=${conflictId}&layout=alliance`,
+      page.locator('table.ux-grid-table').first(),
+      'scoped alliance probe',
+      { timeoutMs: probeTimeoutMs },
+    );
+
+    const selection = await page.evaluate((expectedConflictId) => {
+      const readScopedParam = (selector, key) => {
+        const href = document.querySelector(selector)?.getAttribute('href');
+        if (!href) return null;
+        try {
+          const url = new URL(href, window.location.origin);
+          if (url.searchParams.get('id') !== expectedConflictId) return null;
+          if (url.searchParams.get('stats') !== 'scoped') return null;
+          return url.searchParams.get(key);
+        } catch {
+          return null;
+        }
+      };
+
+      return {
+        sc0: readScopedParam(
+          'table.ux-grid-table tbody tr.ux-conflict-row-c1 a[href*="stats=scoped"]',
+          'sc0',
+        ),
+        sc1: readScopedParam(
+          'table.ux-grid-table tbody tr.ux-conflict-row-c2 a[href*="stats=scoped"]',
+          'sc1',
+        ),
+      };
+    }, conflictId);
+
+    if (!selection?.sc0 || !selection?.sc1) {
+      return { routePath: null, pageErrors };
+    }
+
+    return {
+      routePath: `/conflict?id=${conflictId}&layout=alliance&stats=scoped&scope=alliance&sc0=${selection.sc0}&sc1=${selection.sc1}`,
+      pageErrors,
+    };
+  } finally {
+    await page.close();
+  }
+}
+
 async function findCompositePair(browser, baseUrl, conflictIds) {
   const routes = createRouteContext(baseUrl);
   const probeIds = conflictIds.slice(0, 6);
@@ -847,6 +911,7 @@ async function findCompositePair(browser, baseUrl, conflictIds) {
     for (let left = 0; left < probeIds.length; left += 1) {
       for (let right = left + 1; right < probeIds.length; right += 1) {
         const pair = [probeIds[left], probeIds[right]];
+        console.log(`[verify:navigation] probing composite pair ${pair.join(',')}`);
         await page.goto(routes.buildUrl(`/conflicts/view?ids=${pair.join(',')}`), { waitUntil: 'domcontentloaded' });
         await page.waitForLoadState('load');
 
@@ -855,6 +920,8 @@ async function findCompositePair(browser, baseUrl, conflictIds) {
             page,
             page.locator('#composite-alliance'),
             `composite probe ${pair.join(',')}`,
+            undefined,
+            probeTimeoutMs,
           );
           return pair;
         } catch {
@@ -1015,6 +1082,13 @@ async function runNavigationMatrix(baseUrl) {
       selectedConflictId = metricTimeConflictId;
     }
 
+    const scopedAllianceProbe = await findScopedAllianceRoute(browser, baseUrl, selectedConflictId);
+    errors.push(...scopedAllianceProbe.pageErrors);
+    const scopedAllianceRoutePath = scopedAllianceProbe.routePath;
+    if (!scopedAllianceRoutePath) {
+      throw new Error(`Could not derive a scoped Alliance route for conflict ${selectedConflictId}.`);
+    }
+
     const metricTimeTab = conflictsPage.locator(`a[href*="metric-time?id=${selectedConflictId}"]`).first();
     await metricTimeTab.hover();
     await conflictsPage.waitForTimeout(400);
@@ -1047,19 +1121,21 @@ async function runNavigationMatrix(baseUrl) {
     await conflictsPage.waitForLoadState('load');
     await waitForSuccessOrFatal(conflictsPage, conflictsPage.getByText('Metric header:', { exact: false }).first(), 'chord route');
 
-    await Promise.all([
-      conflictsPage.waitForURL(routes.routePattern('/aava\\?id=\\d+'), { timeout: overallTimeoutMs }),
-      conflictsPage.locator(`a[href*="aava?id=${selectedConflictId}"]`).first().click(),
-    ]);
-    await conflictsPage.waitForLoadState('load');
-    await waitForSuccessOrFatal(conflictsPage, conflictsPage.getByText('Header:', { exact: false }).first(), 'aava route');
+    await gotoRoute(
+      conflictsPage,
+      baseUrl,
+      scopedAllianceRoutePath,
+      conflictsPage.locator('table.ux-grid-table').first(),
+      'scoped alliance route',
+    );
 
-    await Promise.all([
-      conflictsPage.waitForURL(routes.routePattern('/conflict\\?id=\\d+'), { timeout: overallTimeoutMs }),
-      conflictsPage.locator(`a[href*="conflict?id=${selectedConflictId}"]`).first().click(),
-    ]);
-    await conflictsPage.waitForLoadState('load');
-    await waitForSuccessOrFatal(conflictsPage, conflictsPage.locator('table.ux-grid-table').first(), 'conflict return from aava');
+    await gotoRoute(
+      conflictsPage,
+      baseUrl,
+      `/conflict?id=${selectedConflictId}`,
+      conflictsPage.locator('table.ux-grid-table').first(),
+      'conflict return from scoped alliance',
+    );
 
     errors.push(...conflictsErrors);
     await conflictsPage.close();
@@ -1106,12 +1182,12 @@ async function runNavigationMatrix(baseUrl) {
         perfCounterPrefixes: ['decompress.', 'graph.', 'worker.metric-time.', 'main.', 'task.'],
       },
       {
-        label: 'aava cold load',
-        routePath: `/aava?id=${selectedConflictId}`,
-        selectorFactory: (page) => page.getByText('Header:', { exact: false }).first(),
-        perfReadyEventName: 'journey.conflict_to_aava.firstMount',
-        perfEventPrefixes: ['journey.conflict_to_aava', 'conflictContext.', 'decompress.', 'grid.query.', 'main.'],
-        perfCounterPrefixes: ['decompress.', 'grid.query.', 'main.', 'task.'],
+        label: 'scoped alliance cold load',
+        routePath: scopedAllianceRoutePath,
+        selectorFactory: (page) => page.locator('table.ux-grid-table').first(),
+        perfReadyEventName: 'journey.conflicts_to_conflict.firstMount',
+        perfEventPrefixes: ['journey.conflicts_to_conflict', 'decompress.', 'conflictGrid.', 'grid.query.', 'main.'],
+        perfCounterPrefixes: ['decompress.', 'conflictGrid.', 'grid.query.', 'main.', 'task.'],
       },
       {
         label: 'chord cold load',

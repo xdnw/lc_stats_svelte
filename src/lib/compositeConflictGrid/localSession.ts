@@ -199,7 +199,7 @@ export function createLocalCompositeConflictGridSession(options: {
                     datasetKey: datasetRef.datasetKey,
                     conflictId: datasetRef.signature,
                     data: merged.conflict,
-                    aavaRouteContext: {
+                    tableRouteContext: {
                         routeKind: "composite",
                         compositeIds: datasetRef.conflicts.map((conflict) => conflict.id),
                         selectedAllianceId: datasetRef.selectedAllianceId,

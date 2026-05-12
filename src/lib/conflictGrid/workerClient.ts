@@ -143,6 +143,7 @@ const SHARED_WORKER_TTL_MS = 60_000;
 type SharedConflictGridHandle = {
     datasetRef: ConflictGridDatasetRef;
     isArtifactReady: (layouts?: ConflictGridLayoutValue[]) => boolean;
+    isScopeArtifactReady: (entity: ConflictGridScopeEntity) => boolean;
     acquire: () => void;
     release: () => void;
     scheduleReleaseIfIdle: () => void;
@@ -159,6 +160,9 @@ type SharedConflictGridHandle = {
         layouts?: ConflictGridLayoutValue[],
         aggressive?: boolean,
     ) => Promise<ConflictGridPrewarmResult>;
+    warmScope: (
+        entity: ConflictGridScopeEntity,
+    ) => Promise<ConflictGridScopeWarmResult>;
 };
 
 type CachedBootstrapEntry = {
@@ -196,6 +200,7 @@ function createSharedHandle(
     const worker = createWorker();
     const bootstrapByLayoutView = new Map<string, CachedBootstrapEntry>();
     const warmedLayouts = new Set<ConflictGridLayoutValue>();
+    const warmedScopeEntities = new Set<ConflictGridScopeEntity>();
     let datasetReady = false;
     let refCount = 0;
     let released = false;
@@ -310,6 +315,24 @@ function createSharedHandle(
         });
     }
 
+    function warmScope(
+        entity: ConflictGridScopeEntity,
+    ): Promise<ConflictGridScopeWarmResult> {
+        return request<ConflictGridScopeWarmResult, ConflictGridScopeWarmRequest>(
+            {
+                action: "scopeWarm",
+                dataset: datasetRef,
+                entity,
+            },
+            `conflict grid scope warm (${entity})`,
+        ).then((result) => {
+            if (result.supported) {
+                warmedScopeEntities.add(entity);
+            }
+            return result;
+        });
+    }
+
     return {
         datasetRef,
         isArtifactReady(layouts) {
@@ -317,6 +340,9 @@ function createSharedHandle(
             if (!layouts || layouts.length === 0) return true;
 
             return layouts.every((layout) => warmedLayouts.has(layout));
+        },
+        isScopeArtifactReady(entity) {
+            return datasetReady && warmedScopeEntities.has(entity);
         },
         acquire() {
             ensureActive();
@@ -332,6 +358,7 @@ function createSharedHandle(
         request,
         bootstrap,
         prewarm,
+        warmScope,
     };
 }
 
@@ -369,6 +396,22 @@ export function hasConflictGridWorkerArtifact(options: {
     return handle.isArtifactReady(options.layouts);
 }
 
+export function hasConflictGridScopeArtifact(options: {
+    conflictId: string;
+    version: string | number;
+    entity: ConflictGridScopeEntity;
+    basePath?: string;
+}): boolean {
+    const datasetRef = createDatasetRef(
+        options.conflictId,
+        options.version,
+        options.basePath,
+    );
+    const handle = sharedHandles.get(datasetRef.datasetKey);
+    if (!handle) return false;
+    return handle.isScopeArtifactReady(options.entity);
+}
+
 export function warmConflictGridWorkerDataset(options: {
     conflictId: string;
     version: string | number;
@@ -395,6 +438,16 @@ export function warmConflictGridWorkerDataset(options: {
             elapsedMs: roundElapsedMs(startedAt),
         }))
         .finally(() => handle.scheduleReleaseIfIdle());
+}
+
+export function warmConflictGridScopeSource(options: {
+    conflictId: string;
+    version: string | number;
+    entity: ConflictGridScopeEntity;
+    basePath?: string;
+}): Promise<ConflictGridScopeWarmResult> {
+    const handle = getSharedHandle(options);
+    return handle.warmScope(options.entity).finally(() => handle.scheduleReleaseIfIdle());
 }
 
 export function createConflictGridWorkerClient(options: {
@@ -500,14 +553,7 @@ export function createConflictGridWorkerClient(options: {
         },
         scopeWarm(entity) {
             ensureOwned();
-            return handle.request<ConflictGridScopeWarmResult, ConflictGridScopeWarmRequest>(
-                {
-                    action: "scopeWarm",
-                    dataset: datasetRef,
-                    entity,
-                },
-                `conflict grid scope warm (${entity})`,
-            );
+            return handle.warmScope(entity);
         },
         getSelectionSnapshot(layout, selectedRowIds, viewConfig) {
             ensureOwned();

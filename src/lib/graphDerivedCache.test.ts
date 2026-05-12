@@ -119,6 +119,50 @@ describe("graphDerivedCache", () => {
         ).toHaveLength(1);
     });
 
+    it("suppresses miss attribution for prewarm starters while joiners attach pending", async () => {
+        let releaseCompute = () => {};
+        const computeGate = new Promise<void>((resolve) => {
+            releaseCompute = () => resolve();
+        });
+        const compute = vi.fn(async () => {
+            await computeGate;
+            return tieringDatasetFixture;
+        });
+
+        const prewarm = warmTieringDefaultDataset({
+            cacheKey: "tiering:test:v3",
+            suppressMissPerf: true,
+            compute,
+        });
+        const visibleAttach = warmTieringDefaultDataset({
+            cacheKey: "tiering:test:v3",
+            compute,
+        });
+
+        releaseCompute();
+
+        const [prewarmResult, visibleResult] = await Promise.all([
+            prewarm,
+            visibleAttach,
+        ]);
+
+        expect(prewarmResult).toEqual(tieringDatasetFixture);
+        expect(visibleResult).toEqual(tieringDatasetFixture);
+        expect(compute).toHaveBeenCalledTimes(1);
+        expect(
+            getPerfSnapshot().counters.filter(
+                (counter) => counter.name === "graph.tiering.cache.miss",
+            ),
+        ).toHaveLength(0);
+        expect(
+            getPerfSnapshot().counters.filter(
+                (counter) =>
+                    counter.name === "graph.tiering.cache.pending" &&
+                    counter.tags?.owner === "warmGraphDerivedValue",
+            ),
+        ).toHaveLength(1);
+    });
+
     it("dedupes concurrent metric-time computation and stores the shared result", async () => {
         let releaseCompute = () => {};
         const computeGate = new Promise<void>((resolve) => {

@@ -41,31 +41,15 @@ export function createConflictKpiPresentation(
     }
 
     function widgetMetricLabel(widget: RankingCard | MetricCard): string {
-        if (widget.source === "aava") {
-            const header = widget.aavaSnapshot?.header ?? "wars";
-            return presentationContext.getAavaMetricLabel(widget.metric, header);
-        }
         return metricLabel(widget.metric);
     }
 
     function widgetNormalizeLabel(widget: MetricCard): string | null {
         if (!widget.normalizeBy) return null;
-        if (widget.source === "aava") {
-            const header = widget.aavaSnapshot?.header ?? "wars";
-            return presentationContext.getAavaMetricLabel(widget.normalizeBy, header);
-        }
         return metricLabel(widget.normalizeBy);
     }
 
     function widgetScopeLabel(widget: ConflictKPIWidget): string {
-        if (
-            (widget.kind === "ranking" || widget.kind === "metric") &&
-            widget.source === "aava"
-        ) {
-            const snapshotLabel = widget.aavaSnapshot?.label || "AAvA snapshot";
-            const header = widget.aavaSnapshot?.header || "wars";
-            return `AAvA (${snapshotLabel} · ${header})`;
-        }
         if (widget.kind === "preset") return "Preset";
         return selectionContext.scopeLabel(widget.scope, widget.snapshot);
     }

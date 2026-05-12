@@ -7,6 +7,7 @@ import {
     createBubbleDefaultArtifactDescriptor,
     createConflictGraphPayloadArtifactDescriptor,
     createConflictGridArtifactDescriptor,
+    createConflictGridScopeArtifactDescriptor,
     createConflictPayloadArtifactDescriptor,
     createTieringDefaultArtifactDescriptor,
 } from "./conflictArtifactRegistry";
@@ -22,6 +23,7 @@ import {
 import { incrementPerfCounter } from "./perf";
 import type { ConflictRouteContext } from "./routeBootstrap";
 import { type ConflictGridLayoutValue } from "./conflictGrid/rowIds";
+import type { ConflictGridScopeEntity } from "./conflictGrid/protocol";
 
 const MAX_COMPOSITE_WARM_COUNT = 8;
 const COMPOSITE_WARM_TIMEOUT_MS = 12_000;
@@ -182,6 +184,39 @@ export function warmConflictRouteArtifacts(
             "grid-bootstrap",
             "route-intent-conflict-grid",
         ),
+    });
+}
+
+export function warmConflictScopeSourceArtifact(conflictId: string, options: {
+    entity: ConflictGridScopeEntity;
+    version?: string | number;
+    priority?: PrefetchPriority;
+    reason?: string;
+    routeTarget?: string;
+    intentStrength?: ArtifactPrefetchTaskDescriptor["intentStrength"];
+    crossRoute?: boolean;
+}): boolean {
+    const version = options.version ?? config.version.conflict_data;
+    const descriptor = createConflictGridScopeArtifactDescriptor({
+        conflictId,
+        entity: options.entity,
+        version,
+    });
+
+    return enqueueArtifact({
+        key: descriptor.key,
+        artifactKind: "scope-source",
+        routeTarget: options.routeTarget ?? "/conflict",
+        reason: options.reason ?? `route-intent-conflict-scope-${options.entity}`,
+        intentStrength: options.intentStrength ?? "idle",
+        priority: options.priority ?? "idle",
+        crossRoute: options.crossRoute,
+        estimatedBytes: descriptor.estimatedBytes,
+        estimatedCpuMs: 45,
+        isFresh: descriptor.isFresh,
+        run: async () => {
+            await descriptor.warm();
+        },
     });
 }
 

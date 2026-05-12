@@ -9,7 +9,9 @@ const hasDecompressedPayload = vi.fn();
 const loadCompressedPayloadBuffer = vi.fn();
 const primeCompressedPayload = vi.fn();
 const hasConflictGridWorkerArtifact = vi.fn();
+const hasConflictGridScopeArtifact = vi.fn();
 const warmConflictGridWorkerDataset = vi.fn();
+const warmConflictGridScopeSource = vi.fn();
 
 vi.mock("./workerRpc", () => ({
     requestWorkerRpc,
@@ -35,7 +37,9 @@ vi.mock("./metricTimeCompute", () => ({
 }));
 
 vi.mock("./conflictGrid/workerClient", () => ({
+    hasConflictGridScopeArtifact,
     hasConflictGridWorkerArtifact,
+    warmConflictGridScopeSource,
     warmConflictGridWorkerDataset,
 }));
 
@@ -154,7 +158,15 @@ beforeEach(() => {
     loadCompressedPayloadBuffer.mockResolvedValue(new Uint8Array([1, 2, 3]).buffer);
     primeCompressedPayload.mockResolvedValue(new Uint8Array([1, 2, 3]).buffer);
     hasConflictGridWorkerArtifact.mockReturnValue(false);
+    hasConflictGridScopeArtifact.mockReturnValue(false);
     warmConflictGridWorkerDataset.mockResolvedValue({ warmedLayouts: [0] });
+    warmConflictGridScopeSource.mockResolvedValue({
+        datasetKey: "conflict-grid:123:v1",
+        entity: "alliance",
+        supported: true,
+        warmed: true,
+        elapsedMs: 1,
+    });
     requestWorkerRpc.mockImplementation(
         async (_worker: Worker, payload: { action: string; datasetKey: string }) => {
             if (payload.action === "init") {
@@ -653,6 +665,38 @@ describe("conflictArtifactRegistry", () => {
                 ],
             },
         ]);
+    });
+
+    it("builds a dedicated scope-source descriptor for conflict scoped warm", async () => {
+        const registry = await import("./conflictArtifactRegistry");
+
+        const descriptor = registry.createConflictGridScopeArtifactDescriptor({
+            conflictId: "123",
+            entity: "alliance",
+            version: "1",
+        });
+
+        expect(descriptor.key).toBe("conflict-grid-scope:conflict:123:v1:entity:alliance");
+        expect(descriptor.dependencyEdges).toEqual([
+            {
+                relation: "requires",
+                artifactKeys: ["payload:conflict:conflict:123:v1"],
+            },
+        ]);
+
+        descriptor.isFresh?.();
+        await descriptor.warm();
+
+        expect(hasConflictGridScopeArtifact).toHaveBeenCalledWith({
+            conflictId: "123",
+            version: "1",
+            entity: "alliance",
+        });
+        expect(warmConflictGridScopeSource).toHaveBeenCalledWith({
+            conflictId: "123",
+            version: "1",
+            entity: "alliance",
+        });
     });
 
     it("loads direct graph payload handles through main-thread decompression", async () => {

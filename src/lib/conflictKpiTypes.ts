@@ -29,6 +29,5 @@ export type ConflictKpiContext = {
     presentation: {
         presetCardLabels: Record<PresetCardKey, string>;
         trimHeader: (metric: string) => string;
-        getAavaMetricLabel: (metric: string, header: string) => string;
     };
 };

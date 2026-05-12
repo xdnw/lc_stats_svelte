@@ -14,6 +14,12 @@ const createConflictGridArtifactDescriptor = vi.fn(() => ({
     isFresh: () => false,
     warm: async () => {},
 }));
+const createConflictGridScopeArtifactDescriptor = vi.fn(() => ({
+    key: "conflict-grid-scope:test:v1:entity:alliance",
+    estimatedBytes: 150_000,
+    isFresh: () => false,
+    warm: async () => {},
+}));
 const createConflictGraphPayloadArtifactDescriptor = vi.fn(() => ({
     key: "payload:graph:test:v1",
     estimatedBytes: 1_100_000,
@@ -41,6 +47,7 @@ vi.mock("./prefetchCoordinator", () => ({
 vi.mock("./conflictArtifactRegistry", () => ({
     createConflictPayloadArtifactDescriptor,
     createConflictGridArtifactDescriptor,
+    createConflictGridScopeArtifactDescriptor,
     createConflictGraphPayloadArtifactDescriptor,
     createBubbleDefaultArtifactDescriptor,
     createTieringDefaultArtifactDescriptor,
@@ -114,6 +121,34 @@ describe("prefetchArtifacts", () => {
             reason: "conflict-page-open-grid-bootstrap",
             priority: "high",
             intentStrength: "pointerdown",
+        }));
+    });
+
+    it("queues scoped-source warm as a dedicated low-cost artifact", async () => {
+        const prefetchArtifacts = await import("./prefetchArtifacts");
+
+        expect(prefetchArtifacts.warmConflictScopeSourceArtifact("123", {
+            entity: "alliance",
+            priority: "idle",
+            reason: "route-conflict-idle-scope-alliance",
+            routeTarget: "/conflict",
+            intentStrength: "idle",
+            crossRoute: false,
+        })).toBe(true);
+
+        expect(createConflictGridScopeArtifactDescriptor).toHaveBeenCalledWith({
+            conflictId: "123",
+            entity: "alliance",
+            version: expect.anything(),
+        });
+        expect(queueArtifactPrefetch).toHaveBeenCalledWith(expect.objectContaining({
+            key: "conflict-grid-scope:test:v1:entity:alliance",
+            artifactKind: "scope-source",
+            routeTarget: "/conflict",
+            reason: "route-conflict-idle-scope-alliance",
+            priority: "idle",
+            intentStrength: "idle",
+            crossRoute: false,
         }));
     });
 

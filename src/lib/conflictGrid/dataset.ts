@@ -1,7 +1,5 @@
 import {
-    buildAavaSelectionRowsFromSource,
     getAavaSelectionSource,
-    type AavaSelectionSnapshot,
     type AavaSelectionSource,
 } from "../aavaSelection";
 import {
@@ -24,7 +22,8 @@ import type {
 import type { MetricCard, RankingCard, ScopeSnapshot, WidgetScope } from "../kpi";
 import { buildSelectionSnapshot } from "../kpiSnapshot";
 import { formatAllianceName, formatNationName } from "../formatting";
-import { buildTabHref } from "../conflictTabs";
+import type { ConflictTabHrefContext } from "../conflictTabs";
+import { buildConflictAllianceScopedHref } from "../conflictTableLinks";
 import { createConflictCustomColumnComputer } from "../conflictCustomColumnCompute";
 import { filterConflictCustomColumnsForLayout } from "../conflictCustomColumns";
 import { encodeGridSelectionFilterValue, parseGridSelectionFilterValue } from "../grid/filterValue";
@@ -137,18 +136,6 @@ type ConflictCustomMembershipIndexes = {
     nationCountByAllianceIndex: Float64Array;
 };
 
-type ConflictGridAavaRouteContext =
-    | {
-          routeKind: "single";
-          basePath?: string;
-      }
-    | {
-          routeKind: "composite";
-          compositeIds: string[];
-          selectedAllianceId: number;
-          basePath?: string;
-      };
-
 const ROW_CLASS_BY_COALITION: Record<0 | 1, string> = {
     0: "ux-conflict-row-c1",
     1: "ux-conflict-row-c2",
@@ -220,13 +207,6 @@ function formatKpiMetricValueText(
     return column.valueKind === "money" ? `$${formatted}` : formatted;
 }
 
-function formatAavaMetricValueText(value: number): string {
-    if (!Number.isFinite(value)) return "0";
-    return value.toLocaleString(undefined, {
-        maximumFractionDigits: 2,
-    });
-}
-
 function uniqueNumericIds(values: Array<number | null | undefined>): number[] {
     const seen = new Set<number>();
     const next: number[] = [];
@@ -239,57 +219,19 @@ function uniqueNumericIds(values: Array<number | null | undefined>): number[] {
     return next;
 }
 
-function buildConflictGridAavaHref(options: {
-    conflictId: string;
-    coalitionIndex: 0 | 1;
-    allianceId: number;
-    routeContext?: ConflictGridAavaRouteContext;
-}): string | null {
-    const { allianceId, coalitionIndex, conflictId, routeContext } = options;
-    if (!routeContext) return null;
-
-    const baseHref =
-        routeContext.routeKind === "composite"
-            ? buildTabHref("aava", {
-                  routeKind: "composite",
-                  compositeIds: routeContext.compositeIds,
-                  selectedAllianceId: routeContext.selectedAllianceId,
-                  basePath: routeContext.basePath,
-              })
-            : buildTabHref("aava", {
-                  routeKind: "single",
-                  conflictId,
-                  basePath: routeContext.basePath,
-              });
-
-    if (!baseHref) return null;
-
-    const [pathname, rawSearch = ""] = baseHref.split("?");
-    const query = new URLSearchParams(rawSearch);
-    query.delete("pc");
-    query.delete("c0");
-    query.delete("c1");
-    query.delete("pids");
-    query.delete("vids");
-    query.set("pc", String(coalitionIndex));
-    query.set(coalitionIndex === 0 ? "c0" : "c1", String(allianceId));
-    const serialized = query.toString();
-    return serialized ? `${pathname}?${serialized}` : pathname;
-}
-
 function buildAllianceLinkCell(options: {
     text: string;
     allianceId: number;
     coalitionIndex: 0 | 1;
-    conflictId: string;
-    routeContext?: ConflictGridAavaRouteContext;
+    routeContext?: ConflictTabHrefContext;
 }): GridCellView {
-    const href = buildConflictGridAavaHref({
-        conflictId: options.conflictId,
-        coalitionIndex: options.coalitionIndex,
-        allianceId: options.allianceId,
-        routeContext: options.routeContext,
-    });
+    const href = options.routeContext
+        ? buildConflictAllianceScopedHref({
+            hrefContext: options.routeContext,
+            coalitionIndex: options.coalitionIndex,
+            allianceId: options.allianceId,
+        })
+        : null;
 
     if (href) {
         return {
@@ -311,10 +253,10 @@ export function createConflictGridDataset(options: {
     datasetKey: string;
     conflictId: string;
     data: Conflict;
-    aavaRouteContext?: ConflictGridAavaRouteContext;
+    tableRouteContext?: ConflictTabHrefContext;
 }) {
     const datasetCreateStartedAt = nowMs();
-    const { aavaRouteContext, data, conflictId, datasetKey } = options;
+    const { tableRouteContext, data, conflictId, datasetKey } = options;
     const damageHeaderKeyByIndex = data.damage_header.map((header) => trimHeader(header));
     const damageHeaderIndexByKey = new Map<string, number>();
     damageHeaderKeyByIndex.forEach((header, headerIndex) => {
@@ -447,10 +389,6 @@ export function createConflictGridDataset(options: {
             getScopedAllianceSource().headers.map((header) => trimHeader(header)),
         );
         return scopedAllianceHeaderSet;
-    }
-
-    function buildAavaRows(snapshot: AavaSelectionSnapshot) {
-        return buildAavaSelectionRowsFromSource(getScopedAllianceSource(), snapshot);
     }
 
     function buildScopedAllianceSourceKey(
@@ -1015,15 +953,13 @@ export function createConflictGridDataset(options: {
                         text: allianceName,
                         allianceId,
                         coalitionIndex: index,
-                        conflictId,
-                        routeContext: aavaRouteContext,
+                        routeContext: tableRouteContext,
                     }),
                     allianceCell: buildAllianceLinkCell({
                         text: allianceName,
                         allianceId,
                         coalitionIndex: index,
-                        conflictId,
-                        routeContext: aavaRouteContext,
+                        routeContext: tableRouteContext,
                     }),
                     nameFilterText: normalizeText(allianceName),
                     nameSortText: normalizeText(allianceName),
@@ -1079,8 +1015,7 @@ export function createConflictGridDataset(options: {
                         text: allianceName,
                         allianceId,
                         coalitionIndex: index,
-                        conflictId,
-                        routeContext: aavaRouteContext,
+                        routeContext: tableRouteContext,
                     }),
                     nameFilterText: normalizeText(`${nationName} ${allianceName}`),
                     nameSortText: normalizeText(nationName),
@@ -1125,6 +1060,23 @@ export function createConflictGridDataset(options: {
         );
     }
 
+    function resolveScopedAllianceIds(
+        source: AavaSelectionSource,
+        coalitionIndex: 0 | 1,
+        requestedAllianceIds: number[],
+    ): number[] {
+        const validRequestedIds = requestedAllianceIds.filter((id) =>
+            source.indexByCoalitionAndAllianceId[coalitionIndex].has(id)
+        );
+        if (validRequestedIds.length > 0) {
+            return validRequestedIds;
+        }
+
+        return data.coalitions[coalitionIndex].alliance_ids.filter((id) =>
+            source.indexByCoalitionAndAllianceId[coalitionIndex].has(id)
+        );
+    }
+
     function buildScopedAllianceRows(
         view: ResolvedConflictGridView,
     ): ScopedAllianceRows {
@@ -1145,12 +1097,8 @@ export function createConflictGridDataset(options: {
 
         const source = getScopedAllianceSource();
         const selectedIdsByCoalition: [number[], number[]] = [
-            scope.coalitionEntityIds[0].filter((id) =>
-                source.indexByCoalitionAndAllianceId[0].has(id)
-            ),
-            scope.coalitionEntityIds[1].filter((id) =>
-                source.indexByCoalitionAndAllianceId[1].has(id)
-            ),
+            resolveScopedAllianceIds(source, 0, scope.coalitionEntityIds[0]),
+            resolveScopedAllianceIds(source, 1, scope.coalitionEntityIds[1]),
         ];
         const selectedMatrixIndexesByCoalition: [number[], number[]] = [
             selectedIdsByCoalition[0]
@@ -1231,15 +1179,13 @@ export function createConflictGridDataset(options: {
                         text: allianceName,
                         allianceId,
                         coalitionIndex: index,
-                        conflictId,
-                        routeContext: aavaRouteContext,
+                        routeContext: tableRouteContext,
                     }),
                     allianceCell: buildAllianceLinkCell({
                         text: allianceName,
                         allianceId,
                         coalitionIndex: index,
-                        conflictId,
-                        routeContext: aavaRouteContext,
+                        routeContext: tableRouteContext,
                     }),
                     nameFilterText: normalizeText(allianceName),
                     nameSortText: normalizeText(allianceName),
@@ -2115,23 +2061,6 @@ export function createConflictGridDataset(options: {
         if (cached) return cached;
 
         let rows: ConflictKpiRankingRow[];
-        if (card.source === "aava") {
-            if (!card.aavaSnapshot || card.entity !== "alliance") return [];
-            rows = buildAavaRows(card.aavaSnapshot)
-                .map((row) => ({
-                    label: row.alliance[0],
-                    allianceId: row.alliance[1],
-                    value: numericValue(row[card.metric as keyof typeof row]),
-                    valueText: formatAavaMetricValueText(
-                        numericValue(row[card.metric as keyof typeof row]),
-                    ),
-                }))
-                .sort((left, right) => right.value - left.value)
-                .slice(0, Math.max(1, card.limit));
-            rankingCache.set(cacheKey, rows);
-            return rows;
-        }
-
         const view = resolveAnalyticsView(viewConfig);
         const metricColumn = getMetricColumnSpec(view, card.metric);
         if (!metricColumn) return [];
@@ -2177,47 +2106,6 @@ export function createConflictGridDataset(options: {
         }
 
         let value: number | null;
-        if (card.source === "aava") {
-            if (!card.aavaSnapshot || card.entity !== "alliance") return null;
-            const rows = buildAavaRows(card.aavaSnapshot);
-            if (rows.length === 0) return null;
-            const values = rows.map((row) => numericValue(row[card.metric as keyof typeof row]));
-
-            if (card.normalizeBy) {
-                const denominators = rows.map((row) =>
-                    numericValue(row[card.normalizeBy as keyof typeof row]),
-                );
-                if (card.aggregation === "sum") {
-                    const numerator = values.reduce((sum, value) => sum + value, 0);
-                    const denominator = denominators.reduce(
-                        (sum, value) => sum + value,
-                        0,
-                    );
-                    value = denominator === 0 ? null : numerator / denominator;
-                    metricCardCache.set(cacheKey, value);
-                    return value;
-                }
-                const ratios = values
-                    .map((value, index) => {
-                        const denominator = denominators[index];
-                        return denominator === 0 ? null : value / denominator;
-                    })
-                    .filter((value): value is number => value != null);
-                value =
-                    ratios.length === 0
-                        ? null
-                        : ratios.reduce((sum, nextValue) => sum + nextValue, 0) /
-                            ratios.length;
-                metricCardCache.set(cacheKey, value);
-                return value;
-            }
-
-            const total = values.reduce((sum, value) => sum + value, 0);
-            value = card.aggregation === "avg" ? total / values.length : total;
-            metricCardCache.set(cacheKey, value);
-            return value;
-        }
-
         const view = resolveAnalyticsView(viewConfig);
         const metricColumn = getMetricColumnSpec(view, card.metric);
         if (!metricColumn) return null;

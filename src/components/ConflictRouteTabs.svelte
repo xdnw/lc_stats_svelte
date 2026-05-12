@@ -49,7 +49,6 @@
 
     const LAYOUT_TABS: ConflictLayoutTab[] = ["coalition", "alliance", "nation"];
     const NON_LAYOUT_TABS: Array<Exclude<ConflictTab, ConflictLayoutTab>> = [
-        "aava",
         "metric-time",
         "tiering",
         "bubble",
@@ -60,7 +59,6 @@
         coalition: "◑ Coalition",
         alliance: "𖣯 Alliance",
         nation: "♟ Nation",
-        aava: "⚔️ AA vs AA",
         "metric-time": "⏱ Metric/Time",
         tiering: "📊 Tier/Time",
         bubble: "📈 Bubble/Time",
@@ -185,11 +183,11 @@
                     intentStrength,
                     includeDerivedArtifact,
                 });
-            } else if (tab === "aava" || tab === "chord") {
+            } else if (tab === "chord") {
                 prefetchArtifacts.warmConflictPayload(conflictId, {
                     priority: primaryPriority,
                     reason: `tabs-${intentStrength}-${tab}-payload`,
-                    routeTarget: tab === "chord" ? "/chord" : "/aava",
+                    routeTarget: "/chord",
                     intentStrength,
                 });
             }
@@ -213,8 +211,6 @@
               ? "/tiering"
               : descriptor.tab === "chord"
                 ? "/chord"
-                : descriptor.tab === "aava"
-                  ? "/aava"
                   : "/conflict";
 
         withPrefetchArtifacts((prefetchArtifacts) => {

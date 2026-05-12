@@ -16,6 +16,7 @@ export type ArtifactPrefetchIntentStrength =
 export type ArtifactPrefetchKind =
     | "payload"
     | "conflict-grid"
+    | "scope-source"
     | "bubble"
     | "metric-time"
     | "tiering"
@@ -196,7 +197,8 @@ function isExpensiveDerived(task: PrefetchTask): boolean {
 function isCheapIdleEligible(task: PrefetchTask): boolean {
     const isCheapKind =
         task.artifactKind === "payload" ||
-        task.artifactKind === "composite";
+        task.artifactKind === "composite" ||
+        task.artifactKind === "scope-source";
     return isCheapKind && !hasExpensiveDerivedReason(task.reason);
 }
 

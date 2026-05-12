@@ -50,8 +50,9 @@ async function ensureDataset(
                 datasetKey: datasetRef.datasetKey,
                 conflictId: datasetRef.conflictId,
                 data,
-                aavaRouteContext: {
+                tableRouteContext: {
                     routeKind: "single",
+                    conflictId: datasetRef.conflictId,
                     basePath: datasetRef.basePath,
                 },
             });

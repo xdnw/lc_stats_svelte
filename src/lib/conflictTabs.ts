@@ -5,7 +5,6 @@ export type ConflictLayoutTab = "coalition" | "alliance" | "nation";
 
 export type ConflictTab =
     | ConflictLayoutTab
-    | "aava"
     | "metric-time"
     | "tiering"
     | "bubble"
@@ -41,7 +40,6 @@ const TAB_ORDER: ConflictTab[] = [
     "coalition",
     "alliance",
     "nation",
-    "aava",
     "metric-time",
     "tiering",
     "bubble",
@@ -52,7 +50,6 @@ const COMPOSITE_DEFAULT_CAPABILITIES: Record<ConflictTab, boolean> = {
     coalition: true,
     alliance: true,
     nation: true,
-    aava: true,
     "metric-time": false,
     tiering: false,
     bubble: false,
@@ -63,7 +60,6 @@ const SINGLE_DEFAULT_CAPABILITIES: Record<ConflictTab, boolean> = {
     coalition: true,
     alliance: true,
     nation: true,
-    aava: true,
     "metric-time": true,
     tiering: true,
     bubble: true,
@@ -110,7 +106,6 @@ export function resolveActiveTabFromUrl(
 ): ConflictTab {
     const pathname = resolvePathname(urlOrSearchParams);
     if (pathname) {
-        if (pathname.endsWith("/aava")) return "aava";
         if (pathname.endsWith("/metric-time")) return "metric-time";
         if (pathname.endsWith("/tiering")) return "tiering";
         if (pathname.endsWith("/bubble")) return "bubble";

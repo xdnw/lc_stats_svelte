@@ -68,6 +68,30 @@ describe("conflictTableRouteState", () => {
         expect(result.nextLayoutState.columns).toEqual(["alliance", "name", "dealt:damage"]);
     });
 
+    it("treats scoped grid initialization as a no-op when only route view state is preserved", () => {
+        const layoutState = createDefaultConflictTableLayoutState();
+        layoutState.layout = 1;
+        layoutState.columns = ["name", "dealt:damage", "off:wars"];
+        layoutState.statsMode = "scoped";
+        layoutState.scopeEntity = "alliance";
+        layoutState.scopedIdsByCoalition = [[], [11657]];
+
+        const result = applyConflictTableGridStateChange({
+            layoutState,
+            state: createGridState({
+                sort: { key: "off:wars", dir: "desc" },
+                visibleColumnKeys: ["name", "dealt:damage", "off:wars"],
+                columnOrderKeys: ["name", "dealt:damage", "off:wars"],
+            }),
+            pageSizePreference: null,
+        });
+
+        expect(result.changed).toBe(false);
+        expect(result.layoutChanged).toBe(false);
+        expect(result.nextLayoutState).toBe(layoutState);
+        expect(result.nextPageSizePreference).toBeNull();
+    });
+
     it("applies column presets while preserving scoped view state", () => {
         const customColumn = sanitizeConflictCustomColumn({
             kind: "row-formula",

@@ -67,9 +67,6 @@
     export let canAddMetricReason = "";
     export let showMetricGlossary = false;
 
-    export let showAavaHint = false;
-    export let aavaHref: string | null = null;
-
     export let widgetManagerLabel: (widget: ConflictKPIWidget) => string = () =>
         "";
     export let metricLabel: (metric: string) => string = (metric) => metric;
@@ -499,16 +496,6 @@
                                         {/each}
                                     </div>
                                 </details>
-                            {/if}
-
-                            {#if showAavaHint && aavaHref}
-                                <hr />
-                                <a
-                                    class="btn btn-sm btn-outline-secondary w-100"
-                                    href={aavaHref}
-                                >
-                                    Add AAvA widgets from the AAvA page
-                                </a>
                             {/if}
                         </div>
                     </div>

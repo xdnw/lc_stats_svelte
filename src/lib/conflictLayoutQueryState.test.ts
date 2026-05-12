@@ -184,4 +184,26 @@ describe("conflictLayoutQueryState", () => {
             scopedIdsByCoalition: [[3, 5, 7], [2, 10]],
         });
     });
+
+    it("preserves hidden scoped selections when parsing a full-mode query against current state", () => {
+        const query = new URLSearchParams({
+            layout: "alliance",
+            stats: "full",
+        });
+
+        expect(
+            parseConflictLayoutQuery(query, {
+                ...DEFAULTS,
+                layout: 1,
+                statsMode: "full",
+                scopeEntity: "alliance",
+                scopedIdsByCoalition: [[10304], [11657]],
+            }),
+        ).toMatchObject({
+            layout: 1,
+            statsMode: "full",
+            scopeEntity: null,
+            scopedIdsByCoalition: [[10304], [11657]],
+        });
+    });
 });

@@ -259,9 +259,9 @@ export function sanitizeKpiWidget(
         if (!(value.entity === "alliance" || value.entity === "nation")) return null;
         if (!isWidgetScope(value.scope)) return null;
         if (typeof value.metric !== "string") return null;
+        if (value.source === "aava") return null;
 
         const snapshot = sanitizeScopeSnapshot(value.snapshot);
-        const aavaSnapshot = sanitizeAavaSnapshot(value.aavaSnapshot);
 
         return {
             id: typeof value.id === "string" ? value.id : makeId("ranking"),
@@ -270,9 +270,8 @@ export function sanitizeKpiWidget(
             metric: value.metric,
             scope: value.scope,
             limit: Math.max(1, Number(value.limit) || 10),
-            source: value.source === "aava" ? "aava" : "conflict",
+            source: "conflict",
             snapshot,
-            aavaSnapshot,
         };
     }
 
@@ -283,9 +282,9 @@ export function sanitizeKpiWidget(
             return null;
         }
         if (typeof value.metric !== "string") return null;
+        if (value.source === "aava") return null;
 
         const snapshot = sanitizeScopeSnapshot(value.snapshot);
-        const aavaSnapshot = sanitizeAavaSnapshot(value.aavaSnapshot);
 
         return {
             id: typeof value.id === "string" ? value.id : makeId("metric"),
@@ -294,11 +293,10 @@ export function sanitizeKpiWidget(
             metric: value.metric,
             scope: value.scope,
             aggregation: value.aggregation,
-            source: value.source === "aava" ? "aava" : "conflict",
+            source: "conflict",
             normalizeBy:
                 typeof value.normalizeBy === "string" ? value.normalizeBy : null,
             snapshot,
-            aavaSnapshot,
         };
     }
 

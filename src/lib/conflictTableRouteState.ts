@@ -22,12 +22,16 @@ type ConflictTableComparableStateInput = {
     order: "asc" | "desc";
     columns: string[];
     customColumns?: ConflictCustomColumnConfig[];
+    statsMode?: ConflictTableLayoutState["statsMode"];
+    scopeEntity?: ConflictTableLayoutState["scopeEntity"];
+    scopedIdsByCoalition?: ConflictTableLayoutState["scopedIdsByCoalition"];
 };
 
 export function parseConflictTableRouteState(
     query: URLSearchParams,
+    defaults: ConflictTableLayoutState = createDefaultConflictTableLayoutState(),
 ): ConflictTableLayoutState {
-    return parseConflictLayoutQuery(query, createDefaultConflictTableLayoutState());
+    return parseConflictLayoutQuery(query, defaults);
 }
 
 export function getConflictTableActiveCustomColumnIds(
@@ -106,6 +110,10 @@ export function isSameConflictTableRouteLayoutState(
         order: input.order === "asc" ? "asc" : "desc",
         columns: input.columns,
         customColumns: input.customColumns ?? [],
+        statsMode: input.statsMode ?? layoutState.statsMode,
+        scopeEntity: input.scopeEntity ?? layoutState.scopeEntity,
+        scopedIdsByCoalition:
+            input.scopedIdsByCoalition ?? layoutState.scopedIdsByCoalition,
     });
 }
 

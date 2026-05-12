@@ -155,6 +155,7 @@ async function warmGraphDerivedValue<T>(options: {
     cacheKey: string;
     contextKey?: string;
     requestId?: number;
+    suppressMissPerf?: boolean;
     compute: () => Promise<T | null>;
     peek: (cacheKey: string) => T | null;
     store: (cacheKey: string, value: T) => void;
@@ -182,9 +183,11 @@ async function warmGraphDerivedValue<T>(options: {
         return existing as Promise<T | null>;
     }
 
-    incrementPerfCounter(`graph.${options.family}.cache.miss`, 1, {
-        owner: "warmGraphDerivedValue",
-    });
+    if (!options.suppressMissPerf) {
+        incrementPerfCounter(`graph.${options.family}.cache.miss`, 1, {
+            owner: "warmGraphDerivedValue",
+        });
+    }
 
     const created = options
         .compute()
@@ -243,12 +246,14 @@ export async function warmBubbleDefaultTrace(options: {
     compute: () => Promise<TraceBuildResult | null>;
     contextKey?: string;
     requestId?: number;
+    suppressMissPerf?: boolean;
 }): Promise<TraceBuildResult | null> {
     return warmGraphDerivedValue<TraceBuildResult>({
         family: "bubble",
         cacheKey: options.cacheKey,
         contextKey: options.contextKey,
         requestId: options.requestId,
+        suppressMissPerf: options.suppressMissPerf,
         compute: options.compute,
         peek: (cacheKey) => peekGraphDerivedValue<TraceBuildResult>("bubble", cacheKey),
         store: storeBubbleTrace,
@@ -282,12 +287,14 @@ export async function warmTieringDefaultDataset(options: {
     compute: () => Promise<TieringDataSetResponse | null>;
     contextKey?: string;
     requestId?: number;
+    suppressMissPerf?: boolean;
 }): Promise<TieringDataSetResponse | null> {
     return warmGraphDerivedValue<TieringDataSetResponse>({
         family: "tiering",
         cacheKey: options.cacheKey,
         contextKey: options.contextKey,
         requestId: options.requestId,
+        suppressMissPerf: options.suppressMissPerf,
         compute: options.compute,
         peek: (cacheKey) =>
             peekGraphDerivedValue<TieringDataSetResponse>("tiering", cacheKey),
