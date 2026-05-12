@@ -41,30 +41,27 @@ export function createConflictKpiProvider(options: {
     bootstrapLayout: ConflictGridLayoutValue;
     getViewConfig?: (() => ConflictGridViewConfig | null | undefined) | undefined;
 }): ConflictKpiProvider {
-    function getViewConfig(): ConflictGridViewConfig | undefined {
+    function getSelectionViewConfig(): ConflictGridViewConfig | undefined {
         return options.getViewConfig?.() ?? undefined;
     }
 
     return {
         async getPresetMetrics() {
-            const payload = await options.client.bootstrap(
-                options.bootstrapLayout,
-                getViewConfig(),
-            );
+            const payload = await options.client.bootstrap(options.bootstrapLayout);
             return payload.presetMetrics;
         },
         getSelectionSnapshot(layout, selectedRowIds) {
             return options.client.getSelectionSnapshot(
                 layout,
                 selectedRowIds,
-                getViewConfig(),
+                getSelectionViewConfig(),
             );
         },
         getRankingRows(card) {
-            return options.client.getRankingRows(card, getViewConfig());
+            return options.client.getRankingRows(card);
         },
         getMetricCardValue(card) {
-            return options.client.getMetricCardValue(card, getViewConfig());
+            return options.client.getMetricCardValue(card);
         },
     };
 }

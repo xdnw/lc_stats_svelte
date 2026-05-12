@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { sanitizeConflictCustomColumn } from "./conflictCustomColumns";
 import type { GridQueryState } from "./grid/types";
 import {
+    applyConflictTableAllianceScopeSelection,
     applyConflictTableColumnPreset,
     applyConflictTableGridStateChange,
     buildConflictTableViewConfig,
+    getConflictTableStatsMode,
 } from "./conflictTableRouteState";
 import { createDefaultConflictTableLayoutState } from "./conflictTablePresets";
 
@@ -41,6 +43,39 @@ describe("conflictTableRouteState", () => {
                 entity: "alliance",
                 coalitionEntityIds: [[101, 102], [201]],
             },
+        });
+    });
+
+    it("collapses all-alliance selections back to full mode", () => {
+        const layoutState = createDefaultConflictTableLayoutState();
+
+        const nextState = applyConflictTableAllianceScopeSelection({
+            layoutState,
+            coalitionIndex: 0,
+            ids: [101, 102],
+            scopeCoalitions: [
+                { alliance_ids: [101, 102] },
+                { alliance_ids: [201] },
+            ],
+        });
+
+        expect(getConflictTableStatsMode(nextState, [
+            { alliance_ids: [101, 102] },
+            { alliance_ids: [201] },
+        ])).toBe("full");
+        expect(
+            buildConflictTableViewConfig({
+                layoutState: nextState,
+                customColumnsForGrid: [],
+                scopeCoalitions: [
+                    { alliance_ids: [101, 102] },
+                    { alliance_ids: [201] },
+                ],
+            }),
+        ).toEqual({
+            customColumns: [],
+            statsMode: "full",
+            scope: null,
         });
     });
 

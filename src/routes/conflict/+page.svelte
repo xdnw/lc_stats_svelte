@@ -65,12 +65,14 @@
         isConflictTableDefaultPresetState,
     } from "$lib/conflictTablePresets";
     import {
+        applyConflictTableAllianceScopeSelection,
         applyConflictTableColumnPreset,
         applyConflictTableGridStateChange,
         applyConflictTableLayoutPreset,
         applyConflictTableLayoutSelection,
         buildConflictTableGridInitialState,
         buildConflictTableViewConfig,
+        getConflictTableStatsMode,
         parseConflictTableRouteState,
     } from "$lib/conflictTableRouteState";
     import { layoutTabFromIndex } from "$lib/conflictTabs";
@@ -801,6 +803,7 @@
         return buildConflictTableViewConfig({
             layoutState: _layoutData,
             customColumnsForGrid,
+            scopeCoalitions: allianceScopeCoalitions,
         });
     }
 
@@ -1198,36 +1201,16 @@
         syncUrlState({ clearLayoutSortAndColumns: true, persist: true });
     }
 
-    function handleStatsModeChange(nextMode: "full" | "scoped"): void {
-        if (_layoutData.statsMode === nextMode) {
-            return;
-        }
-
-        _layoutData = {
-            ..._layoutData,
-            statsMode: nextMode,
-            scopeEntity: _layoutData.scopeEntity ?? "alliance",
-        };
-        resetConflictGridState();
-        syncUrlState({ replace: true, persist: true });
-    }
-
     function handleScopedAllianceIdsChange(
         coalitionIndex: 0 | 1,
         ids: number[],
     ): void {
-        const nextScopedIdsByCoalition: [number[], number[]] = [
-            [..._layoutData.scopedIdsByCoalition[0]],
-            [..._layoutData.scopedIdsByCoalition[1]],
-        ];
-        nextScopedIdsByCoalition[coalitionIndex] = [...ids];
-
-        _layoutData = {
-            ..._layoutData,
-            statsMode: "scoped",
-            scopeEntity: "alliance",
-            scopedIdsByCoalition: nextScopedIdsByCoalition,
-        };
+        _layoutData = applyConflictTableAllianceScopeSelection({
+            layoutState: _layoutData,
+            coalitionIndex,
+            ids,
+            scopeCoalitions: allianceScopeCoalitions,
+        });
         resetConflictGridState();
         syncUrlState({ replace: true, persist: true });
     }
@@ -1794,9 +1777,8 @@
         activeTab={layoutTabFromIndex(_layoutData.layout)}
         routeKind="single"
         currentLayout={_layoutData.layout}
-        statsMode={_layoutData.statsMode}
+        statsMode={getConflictTableStatsMode(_layoutData, allianceScopeCoalitions)}
         enableScopedAllianceMode={true}
-        onStatsModeChange={handleStatsModeChange}
         {allianceScopeCoalitions}
         scopedAllianceIdsByCoalition={_layoutData.scopedIdsByCoalition}
         onScopedAllianceIdsChange={handleScopedAllianceIdsChange}

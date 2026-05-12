@@ -34,6 +34,7 @@ import {
 } from "../selectionModalHelpers";
 import type { Conflict } from "../types";
 import { trimHeader } from "../warWeb";
+import { resolveWarWebScopedGridMatrixPlan } from "../warWeb";
 import {
     buildConflictCustomGridColumnSpecs,
     buildConflictGridColumnSpecs,
@@ -385,8 +386,25 @@ export function createConflictGridDataset(options: {
         if (scopedAllianceHeaderSet) {
             return scopedAllianceHeaderSet;
         }
+        const source = getScopedAllianceSource();
         scopedAllianceHeaderSet = new Set(
-            getScopedAllianceSource().headers.map((header) => trimHeader(header)),
+            source.headers.flatMap((header) => {
+                const trimmedHeader = trimHeader(header);
+                const targetHeaderIndex = damageHeaderIndexByKey.get(trimmedHeader);
+                if (targetHeaderIndex == null) {
+                    return [];
+                }
+                const plan = resolveWarWebScopedGridMatrixPlan(
+                    header,
+                    data.header_type[targetHeaderIndex],
+                );
+                if (!plan.supported) {
+                    return [];
+                }
+                return source.headerIndexByName.has(plan.transposeHeader)
+                    ? [trimmedHeader]
+                    : [];
+            }),
         );
         return scopedAllianceHeaderSet;
     }
@@ -1134,29 +1152,51 @@ export function createConflictGridDataset(options: {
                 const damageTaken = createDamageArray();
                 const damageDealt = createDamageArray();
 
-                source.headers.forEach((header, sourceHeaderIndex) => {
+                source.headers.forEach((header) => {
                     const targetHeaderIndex = damageHeaderIndexByKey.get(
                         trimHeader(header),
                     );
                     if (targetHeaderIndex == null) {
                         return;
                     }
-                    const matrix = source.matrices[sourceHeaderIndex] ?? [];
-                    const rowValues = matrix[matrixIndex] ?? [];
+                    const plan = resolveWarWebScopedGridMatrixPlan(
+                        header,
+                        data.header_type[targetHeaderIndex],
+                    );
+                    if (!plan.supported) {
+                        return;
+                    }
+                    const rowHeaderIndex = source.headerIndexByName.get(plan.rowHeader);
+                    const transposeHeaderIndex = source.headerIndexByName.get(
+                        plan.transposeHeader,
+                    );
+                    if (rowHeaderIndex == null || transposeHeaderIndex == null) {
+                        return;
+                    }
+                    const rowMatrix = source.matrices[rowHeaderIndex] ?? [];
+                    const transposeMatrix = source.matrices[transposeHeaderIndex] ?? [];
+                    const rowValues = rowMatrix[matrixIndex] ?? [];
 
-                    let dealt = 0;
-                    let taken = 0;
+                    let rowTotal = 0;
+                    let transposeTotal = 0;
                     selectedMatrixIndexesByCoalition[oppositeIndex].forEach(
                         (oppositeMatrixIndex) => {
-                            dealt += numericValue(rowValues[oppositeMatrixIndex]);
-                            taken += numericValue(
-                                matrix[oppositeMatrixIndex]?.[matrixIndex],
+                            rowTotal += numericValue(rowValues[oppositeMatrixIndex]);
+                            transposeTotal += numericValue(
+                                transposeMatrix[oppositeMatrixIndex]?.[matrixIndex],
                             );
                         },
                     );
-
-                    damageTaken[targetHeaderIndex] = taken;
-                    damageDealt[targetHeaderIndex] = dealt;
+                    if (plan.rowTarget === "dealt") {
+                        damageDealt[targetHeaderIndex] = rowTotal;
+                    } else {
+                        damageTaken[targetHeaderIndex] = rowTotal;
+                    }
+                    if (plan.transposeTarget === "dealt") {
+                        damageDealt[targetHeaderIndex] = transposeTotal;
+                    } else {
+                        damageTaken[targetHeaderIndex] = transposeTotal;
+                    }
                 });
 
                 const allianceName = formatAllianceName(

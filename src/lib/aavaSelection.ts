@@ -22,6 +22,7 @@ export type AavaSelectionRow = {
 export type AavaSelectionSource = {
     headers: string[];
     matrices: number[][][];
+    headerIndexByName: Map<string, number>;
     indexByCoalitionAndAllianceId: [Map<number, number>, Map<number, number>];
     allianceByMatrixIndex: Array<{ id: number; name: string }>;
 };
@@ -129,10 +130,14 @@ export function createAavaSelectionSource(data: Conflict): AavaSelectionSource {
     });
 
     const matrices = sanitizeAavaMatrices(data.war_web.data as number[][][]);
+    const headerIndexByName = new Map(
+        data.war_web.headers.map((header, index) => [header, index]),
+    );
 
     return {
         headers: [...data.war_web.headers],
         matrices,
+        headerIndexByName,
         indexByCoalitionAndAllianceId,
         allianceByMatrixIndex,
     };

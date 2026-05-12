@@ -88,16 +88,22 @@ export function parseConflictLayoutQuery(
     const customColumns = parseConflictCustomColumnsFromQuery(
         decodeQueryParamValue("cc", query.get("cc")),
     );
-    const statsMode = query.get("stats") === "scoped" ? "scoped" : defaults.statsMode;
+    const scopedIdsByCoalition: [number[], number[]] = [
+        parseScopedIds(query.get("sc0")),
+        parseScopedIds(query.get("sc1")),
+    ];
+    const hasScopedIds =
+        scopedIdsByCoalition[0].length > 0 || scopedIdsByCoalition[1].length > 0;
     const scopeEntityParam = query.get("scope");
     const scopeEntity =
-        statsMode !== "scoped"
-            ? null
-            : scopeEntityParam === "nation"
+        hasScopedIds
+            ? scopeEntityParam === "nation"
               ? "nation"
               : scopeEntityParam === "alliance"
                 ? "alliance"
-                : defaults.scopeEntity;
+                : defaults.scopeEntity
+            : null;
+    const statsMode = scopeEntity == null ? "full" : "scoped";
 
     const columnsParam = query.get("columns");
     const parsedColumns = columnsParam
@@ -126,16 +132,7 @@ export function parseConflictLayoutQuery(
         customColumns,
         statsMode,
         scopeEntity: statsMode === "scoped" ? scopeEntity : null,
-        scopedIdsByCoalition:
-            statsMode === "scoped"
-                ? [
-                    parseScopedIds(query.get("sc0")),
-                    parseScopedIds(query.get("sc1")),
-                ]
-                : [
-                    normalizeConflictGridScopeIds(defaults.scopedIdsByCoalition[0]),
-                    normalizeConflictGridScopeIds(defaults.scopedIdsByCoalition[1]),
-                ],
+        scopedIdsByCoalition: statsMode === "scoped" ? scopedIdsByCoalition : [[], []],
     };
 }
 
@@ -143,8 +140,13 @@ export function serializeConflictLayoutQuery(
     state: ConflictLayoutQueryState,
     options?: { clearSortAndColumns?: boolean },
 ): Record<string, string | null> {
-    const statsMode = state.statsMode === "scoped" ? "scoped" : "full";
-    const scopeEntity = statsMode === "scoped" ? state.scopeEntity : null;
+    const scopedIdsByCoalition: [number[], number[]] = [
+        normalizeConflictGridScopeIds(state.scopedIdsByCoalition[0]),
+        normalizeConflictGridScopeIds(state.scopedIdsByCoalition[1]),
+    ];
+    const hasScopedIds =
+        scopedIdsByCoalition[0].length > 0 || scopedIdsByCoalition[1].length > 0;
+    const scopeEntity = hasScopedIds ? state.scopeEntity : null;
     return {
         layout: layoutTabFromIndex(state.layout),
         sort: options?.clearSortAndColumns ? null : state.sort,
@@ -153,9 +155,9 @@ export function serializeConflictLayoutQuery(
         cc: options?.clearSortAndColumns
             ? null
             : serializeConflictCustomColumnsForQuery(state.customColumns),
-        stats: statsMode,
+        stats: null,
         scope: scopeEntity,
-        sc0: statsMode === "scoped" ? normalizeConflictGridScopeIds(state.scopedIdsByCoalition[0]).join(".") || null : null,
-        sc1: statsMode === "scoped" ? normalizeConflictGridScopeIds(state.scopedIdsByCoalition[1]).join(".") || null : null,
+        sc0: scopeEntity ? scopedIdsByCoalition[0].join(".") || null : null,
+        sc1: scopeEntity ? scopedIdsByCoalition[1].join(".") || null : null,
     };
 }

@@ -177,16 +177,16 @@ function createScopedConflictFixture(): Conflict {
                 nation_names: ["Red One", "Gold One"],
                 counts: [[], []],
                 damage: [
-                    [10, 9],
-                    [20, 11],
-                    [4, 1],
-                    [7, 5],
-                    [6, 8],
-                    [13, 6],
-                    [4, 1],
-                    [7, 5],
-                    [6, 8],
-                    [13, 6],
+                    [10, 100, 9, 1],
+                    [20, 200, 11, 3],
+                    [4, 40, 1, 1],
+                    [7, 70, 5, 2],
+                    [6, 60, 8, 1],
+                    [13, 130, 6, 3],
+                    [4, 40, 1, 1],
+                    [7, 70, 5, 2],
+                    [6, 60, 8, 1],
+                    [13, 130, 6, 3],
                 ] as unknown as [number[], number[]],
             },
             {
@@ -198,29 +198,53 @@ function createScopedConflictFixture(): Conflict {
                 nation_names: ["Blue One", "Green One"],
                 counts: [[], []],
                 damage: [
-                    [12, 7],
-                    [18, 15],
-                    [5, 5],
-                    [11, 1],
-                    [7, 2],
-                    [7, 14],
-                    [5, 5],
-                    [11, 1],
-                    [7, 2],
-                    [7, 14],
+                    [12, 120, 7, 2],
+                    [18, 180, 15, 3],
+                    [5, 50, 5, 2],
+                    [11, 110, 1, 1],
+                    [7, 70, 2, 2],
+                    [7, 70, 14, 4],
+                    [5, 50, 5, 2],
+                    [11, 110, 1, 1],
+                    [7, 70, 2, 2],
+                    [7, 70, 14, 4],
                 ] as unknown as [number[], number[]],
             },
         ],
-        damage_header: ["loss_value", "wars"],
-        header_type: [0, 1],
+        damage_header: ["loss_value", "soldier_loss", "attacks", "wars_won", "wars_lost"],
+        header_type: [0, 0, 1, 1, 1],
         war_web: {
-            headers: ["wars"],
+            headers: ["loss_value", "soldier_loss", "attacks", "wars_won", "wars_lost"],
             data: [
+                [
+                    [0, 0, 500, 300],
+                    [0, 0, 200, 400],
+                    [100, 600, 0, 0],
+                    [700, 800, 0, 0],
+                ],
+                [
+                    [0, 0, 50, 30],
+                    [0, 0, 20, 40],
+                    [10, 60, 0, 0],
+                    [70, 80, 0, 0],
+                ],
                 [
                     [0, 0, 5, 3],
                     [0, 0, 2, 4],
                     [1, 6, 0, 0],
                     [7, 8, 0, 0],
+                ],
+                [
+                    [0, 0, 4, 1],
+                    [0, 0, 2, 3],
+                    [5, 6, 0, 0],
+                    [7, 8, 0, 0],
+                ],
+                [
+                    [0, 0, 2, 4],
+                    [0, 0, 1, 2],
+                    [3, 5, 0, 0],
+                    [6, 7, 0, 0],
                 ],
             ] as unknown as [][][],
         },
@@ -541,7 +565,7 @@ describe("conflictGrid dataset", () => {
         expect(alliancePage.rows[0]?.cells.name).toMatchObject({
             kind: "link",
             text: "Red Alliance",
-            href: "/base/conflict?id=test&layout=alliance&stats=scoped&scope=alliance&sc0=101",
+            href: "/base/conflict?id=test&layout=alliance&scope=alliance&sc0=101",
         });
 
         const nationPage = singleDataset.query(
@@ -563,7 +587,7 @@ describe("conflictGrid dataset", () => {
         expect(nationPage.rows[0]?.cells.alliance).toMatchObject({
             kind: "link",
             text: "Red Alliance",
-            href: "/base/conflict?id=test&layout=alliance&stats=scoped&scope=alliance&sc0=101",
+            href: "/base/conflict?id=test&layout=alliance&scope=alliance&sc0=101",
         });
 
         const compositeDataset = createConflictGridDataset({
@@ -587,7 +611,7 @@ describe("conflictGrid dataset", () => {
         expect(compositeAlliancePage.rows[1]?.cells.name).toMatchObject({
             kind: "link",
             text: "Blue Alliance",
-            href: "/base/conflicts/view?ids=11%2C22&aid=9&layout=alliance&stats=scoped&scope=alliance&sc1=202",
+            href: "/base/conflicts/view?ids=11%2C22&aid=9&layout=alliance&scope=alliance&sc1=202",
         });
     });
 
@@ -1083,62 +1107,224 @@ describe("conflictGrid dataset", () => {
         );
         expect(scopedBootstrap.grid.columns.map((column) => column.key)).toEqual([
             "name",
-            "def:wars",
-            "off:wars",
-            "both:wars",
+            "loss:damage",
+            "dealt:damage",
+            "net:damage",
+            "loss:soldier",
+            "dealt:soldier",
+            "net:soldier",
+            "def:attacks",
+            "off:attacks",
+            "both:attacks",
+            "def:wars won",
+            "off:wars won",
+            "both:wars won",
+            "def:wars lost",
+            "off:wars lost",
+            "both:wars lost",
         ]);
 
         const scopedAlliancePage = dataset.query(
             ConflictGridLayout.ALLIANCE,
             createQueryState({
                 pageSize: "all",
-                visibleColumnKeys: ["name", "def:wars", "off:wars", "both:wars"],
-                columnOrderKeys: ["name", "def:wars", "off:wars", "both:wars"],
+                visibleColumnKeys: [
+                    "name",
+                    "loss:damage",
+                    "dealt:damage",
+                    "net:damage",
+                    "loss:soldier",
+                    "dealt:soldier",
+                    "net:soldier",
+                    "def:attacks",
+                    "off:attacks",
+                    "both:attacks",
+                    "def:wars won",
+                    "off:wars won",
+                    "def:wars lost",
+                    "off:wars lost",
+                ],
+                columnOrderKeys: [
+                    "name",
+                    "loss:damage",
+                    "dealt:damage",
+                    "net:damage",
+                    "loss:soldier",
+                    "dealt:soldier",
+                    "net:soldier",
+                    "def:attacks",
+                    "off:attacks",
+                    "both:attacks",
+                    "def:wars won",
+                    "off:wars won",
+                    "def:wars lost",
+                    "off:wars lost",
+                ],
             }),
             scopedView,
         );
         expect(scopedAlliancePage.rows.map((row) => row.id)).toEqual([101, 201]);
-        expect(scopedAlliancePage.rows[0]?.cells["def:wars"]).toMatchObject({
+        expect(scopedAlliancePage.rows[0]?.cells["loss:damage"]).toMatchObject({
+            kind: "money",
+            value: 500,
+        });
+        expect(scopedAlliancePage.rows[0]?.cells["dealt:damage"]).toMatchObject({
+            kind: "money",
+            value: 100,
+        });
+        expect(scopedAlliancePage.rows[0]?.cells["net:damage"]).toMatchObject({
+            kind: "money",
+            value: -400,
+        });
+        expect(scopedAlliancePage.rows[0]?.cells["loss:soldier"]).toMatchObject({
+            kind: "number",
+            value: 50,
+        });
+        expect(scopedAlliancePage.rows[0]?.cells["dealt:soldier"]).toMatchObject({
+            kind: "number",
+            value: 10,
+        });
+        expect(scopedAlliancePage.rows[0]?.cells["net:soldier"]).toMatchObject({
+            kind: "number",
+            value: -40,
+        });
+        expect(scopedAlliancePage.rows[0]?.cells["def:attacks"]).toMatchObject({
             kind: "number",
             value: 1,
         });
-        expect(scopedAlliancePage.rows[0]?.cells["off:wars"]).toMatchObject({
+        expect(scopedAlliancePage.rows[0]?.cells["off:attacks"]).toMatchObject({
             kind: "number",
             value: 5,
         });
-        expect(scopedAlliancePage.rows[1]?.cells["def:wars"]).toMatchObject({
+        expect(scopedAlliancePage.rows[0]?.cells["off:wars won"]).toMatchObject({
+            kind: "number",
+            value: 4,
+        });
+        expect(scopedAlliancePage.rows[0]?.cells["def:wars won"]).toMatchObject({
+            kind: "number",
+            value: 3,
+        });
+        expect(scopedAlliancePage.rows[0]?.cells["off:wars lost"]).toMatchObject({
+            kind: "number",
+            value: 2,
+        });
+        expect(scopedAlliancePage.rows[0]?.cells["def:wars lost"]).toMatchObject({
             kind: "number",
             value: 5,
         });
-        expect(scopedAlliancePage.rows[1]?.cells["off:wars"]).toMatchObject({
+        expect(scopedAlliancePage.rows[1]?.cells["loss:damage"]).toMatchObject({
+            kind: "money",
+            value: 100,
+        });
+        expect(scopedAlliancePage.rows[1]?.cells["dealt:damage"]).toMatchObject({
+            kind: "money",
+            value: 500,
+        });
+        expect(scopedAlliancePage.rows[1]?.cells["net:damage"]).toMatchObject({
+            kind: "money",
+            value: 400,
+        });
+        expect(scopedAlliancePage.rows[1]?.cells["def:attacks"]).toMatchObject({
+            kind: "number",
+            value: 5,
+        });
+        expect(scopedAlliancePage.rows[1]?.cells["off:attacks"]).toMatchObject({
             kind: "number",
             value: 1,
+        });
+        expect(scopedAlliancePage.rows[1]?.cells["off:wars won"]).toMatchObject({
+            kind: "number",
+            value: 5,
+        });
+        expect(scopedAlliancePage.rows[1]?.cells["def:wars won"]).toMatchObject({
+            kind: "number",
+            value: 2,
+        });
+        expect(scopedAlliancePage.rows[1]?.cells["off:wars lost"]).toMatchObject({
+            kind: "number",
+            value: 3,
+        });
+        expect(scopedAlliancePage.rows[1]?.cells["def:wars lost"]).toMatchObject({
+            kind: "number",
+            value: 4,
         });
 
         const scopedCoalitionPage = dataset.query(
             ConflictGridLayout.COALITION,
             createQueryState({
                 pageSize: "all",
-                visibleColumnKeys: ["name", "def:wars", "off:wars", "both:wars"],
-                columnOrderKeys: ["name", "def:wars", "off:wars", "both:wars"],
+                visibleColumnKeys: [
+                    "name",
+                    "loss:damage",
+                    "dealt:damage",
+                    "net:damage",
+                    "def:attacks",
+                    "off:attacks",
+                    "both:attacks",
+                    "def:wars won",
+                    "off:wars won",
+                    "def:wars lost",
+                    "off:wars lost",
+                ],
+                columnOrderKeys: [
+                    "name",
+                    "loss:damage",
+                    "dealt:damage",
+                    "net:damage",
+                    "def:attacks",
+                    "off:attacks",
+                    "both:attacks",
+                    "def:wars won",
+                    "off:wars won",
+                    "def:wars lost",
+                    "off:wars lost",
+                ],
             }),
             scopedView,
         );
-        expect(scopedCoalitionPage.rows[0]?.cells["def:wars"]).toMatchObject({
+        expect(scopedCoalitionPage.rows[0]?.cells["loss:damage"]).toMatchObject({
+            kind: "money",
+            value: 500,
+        });
+        expect(scopedCoalitionPage.rows[0]?.cells["dealt:damage"]).toMatchObject({
+            kind: "money",
+            value: 100,
+        });
+        expect(scopedCoalitionPage.rows[0]?.cells["net:damage"]).toMatchObject({
+            kind: "money",
+            value: -400,
+        });
+        expect(scopedCoalitionPage.rows[0]?.cells["def:attacks"]).toMatchObject({
             kind: "number",
             value: 1,
         });
-        expect(scopedCoalitionPage.rows[0]?.cells["off:wars"]).toMatchObject({
+        expect(scopedCoalitionPage.rows[0]?.cells["off:attacks"]).toMatchObject({
             kind: "number",
             value: 5,
         });
-        expect(scopedCoalitionPage.rows[1]?.cells["def:wars"]).toMatchObject({
+        expect(scopedCoalitionPage.rows[0]?.cells["off:wars won"]).toMatchObject({
+            kind: "number",
+            value: 4,
+        });
+        expect(scopedCoalitionPage.rows[0]?.cells["def:wars won"]).toMatchObject({
+            kind: "number",
+            value: 3,
+        });
+        expect(scopedCoalitionPage.rows[1]?.cells["def:attacks"]).toMatchObject({
             kind: "number",
             value: 5,
         });
-        expect(scopedCoalitionPage.rows[1]?.cells["off:wars"]).toMatchObject({
+        expect(scopedCoalitionPage.rows[1]?.cells["off:attacks"]).toMatchObject({
             kind: "number",
             value: 1,
+        });
+        expect(scopedCoalitionPage.rows[1]?.cells["off:wars won"]).toMatchObject({
+            kind: "number",
+            value: 5,
+        });
+        expect(scopedCoalitionPage.rows[1]?.cells["def:wars won"]).toMatchObject({
+            kind: "number",
+            value: 2,
         });
 
         const fullAgain = dataset.query(
@@ -1168,22 +1354,22 @@ describe("conflictGrid dataset", () => {
             ConflictGridLayout.ALLIANCE,
             createQueryState({
                 pageSize: "all",
-                visibleColumnKeys: ["name", "def:wars", "off:wars", "both:wars"],
-                columnOrderKeys: ["name", "def:wars", "off:wars", "both:wars"],
+                visibleColumnKeys: ["name", "def:attacks", "off:attacks", "both:attacks"],
+                columnOrderKeys: ["name", "def:attacks", "off:attacks", "both:attacks"],
             }),
             scopedView,
         );
 
         expect(scopedAlliancePage.rows.map((row) => row.id)).toEqual([101, 102, 201]);
-        expect(scopedAlliancePage.rows[0]?.cells["off:wars"]).toMatchObject({
+        expect(scopedAlliancePage.rows[0]?.cells["off:attacks"]).toMatchObject({
             kind: "number",
             value: 5,
         });
-        expect(scopedAlliancePage.rows[1]?.cells["off:wars"]).toMatchObject({
+        expect(scopedAlliancePage.rows[1]?.cells["off:attacks"]).toMatchObject({
             kind: "number",
             value: 2,
         });
-        expect(scopedAlliancePage.rows[2]?.cells["off:wars"]).toMatchObject({
+        expect(scopedAlliancePage.rows[2]?.cells["off:attacks"]).toMatchObject({
             kind: "number",
             value: 7,
         });
@@ -1210,10 +1396,10 @@ describe("conflictGrid dataset", () => {
         });
 
         const rankingCard: RankingCard = {
-            id: "scoped-rank-alliance-off-wars",
+            id: "scoped-rank-alliance-off-attacks",
             kind: "ranking",
             entity: "alliance",
-            metric: "off:wars",
+            metric: "off:attacks",
             scope: "all",
             limit: 5,
             source: "conflict",
@@ -1234,17 +1420,17 @@ describe("conflictGrid dataset", () => {
         ]);
 
         const metricCard: MetricCard = {
-            id: "scoped-metric-alliance-off-wars",
+            id: "scoped-metric-alliance-off-attacks",
             kind: "metric",
             entity: "alliance",
-            metric: "off:wars",
+            metric: "off:attacks",
             scope: "all",
             aggregation: "sum",
             source: "conflict",
         };
         expect(dataset.getMetricCardValue(metricCard, scopedView)).toBe(6);
 
-        const unsupportedMetricCard: MetricCard = {
+        const damageMetricCard: MetricCard = {
             id: "scoped-metric-alliance-damage",
             kind: "metric",
             entity: "alliance",
@@ -1253,6 +1439,17 @@ describe("conflictGrid dataset", () => {
             aggregation: "sum",
             source: "conflict",
         };
-        expect(dataset.getMetricCardValue(unsupportedMetricCard, scopedView)).toBeNull();
+        expect(dataset.getMetricCardValue(damageMetricCard, scopedView)).toBe(600);
+
+        const outcomeMetricCard: MetricCard = {
+            id: "scoped-metric-alliance-wars-won",
+            kind: "metric",
+            entity: "alliance",
+            metric: "off:wars won",
+            scope: "all",
+            aggregation: "sum",
+            source: "conflict",
+        };
+        expect(dataset.getMetricCardValue(outcomeMetricCard, scopedView)).toBe(9);
     });
 });

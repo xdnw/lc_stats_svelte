@@ -1,7 +1,6 @@
 import {
     normalizeConflictGridScopeIds,
     type ConflictGridScopeConfig,
-    type ConflictGridStatsMode,
 } from "./conflictGrid/protocol";
 import {
     buildTabHref,
@@ -12,28 +11,23 @@ import {
 export function buildConflictTableViewHref(options: {
     hrefContext: ConflictTabHrefContext;
     layout: ConflictLayoutTab;
-    statsMode?: ConflictGridStatsMode;
     scope?: ConflictGridScopeConfig | null;
 }): string | null {
     const baseHref = buildTabHref(options.layout, options.hrefContext);
     if (!baseHref) return null;
 
-    const statsMode = options.statsMode === "scoped" ? "scoped" : "full";
-    const scopeEntity = statsMode === "scoped"
-        ? options.scope?.entity ?? null
-        : null;
-    const scopedIdsByCoalition = statsMode === "scoped"
-        ? [
-            normalizeConflictGridScopeIds(options.scope?.coalitionEntityIds[0]),
-            normalizeConflictGridScopeIds(options.scope?.coalitionEntityIds[1]),
-        ]
-        : [[], []];
+    const scopedIdsByCoalition: [number[], number[]] = [
+        normalizeConflictGridScopeIds(options.scope?.coalitionEntityIds[0]),
+        normalizeConflictGridScopeIds(options.scope?.coalitionEntityIds[1]),
+    ];
+    const hasScopedIds =
+        scopedIdsByCoalition[0].length > 0 || scopedIdsByCoalition[1].length > 0;
+    const scopeEntity = hasScopedIds ? options.scope?.entity ?? null : null;
 
     const [pathname, rawSearch = ""] = baseHref.split("?");
     const search = new URLSearchParams(rawSearch);
 
     search.set("layout", options.layout);
-    search.set("stats", statsMode);
 
     if (scopeEntity) {
         search.set("scope", scopeEntity);
@@ -43,12 +37,12 @@ export function buildConflictTableViewHref(options: {
 
     const sc0 = scopedIdsByCoalition[0].join(".");
     const sc1 = scopedIdsByCoalition[1].join(".");
-    if (statsMode === "scoped" && sc0.length > 0) {
+    if (scopeEntity && sc0.length > 0) {
         search.set("sc0", sc0);
     } else {
         search.delete("sc0");
     }
-    if (statsMode === "scoped" && sc1.length > 0) {
+    if (scopeEntity && sc1.length > 0) {
         search.set("sc1", sc1);
     } else {
         search.delete("sc1");
@@ -66,7 +60,6 @@ export function buildConflictAllianceScopedHref(options: {
     return buildConflictTableViewHref({
         hrefContext: options.hrefContext,
         layout: "alliance",
-        statsMode: "scoped",
         scope: {
             entity: "alliance",
             coalitionEntityIds: options.coalitionIndex === 0

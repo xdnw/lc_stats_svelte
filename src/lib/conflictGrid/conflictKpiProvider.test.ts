@@ -51,7 +51,7 @@ function createClient(): ConflictGridWorkerClient {
 }
 
 describe("conflictKpiProvider", () => {
-    it("passes the current view config through KPI and selection requests", async () => {
+    it("keeps KPI queries conflict-wide while selection snapshots follow the live table view", async () => {
         const client = createClient();
         const viewConfig: ConflictGridViewConfig = {
             customColumns: [],
@@ -88,16 +88,13 @@ describe("conflictKpiProvider", () => {
         await provider.getRankingRows(rankingCard);
         await provider.getMetricCardValue(metricCard);
 
-        expect(client.bootstrap).toHaveBeenCalledWith(
-            ConflictGridLayout.ALLIANCE,
-            viewConfig,
-        );
+        expect(client.bootstrap).toHaveBeenCalledWith(ConflictGridLayout.ALLIANCE);
         expect(client.getSelectionSnapshot).toHaveBeenCalledWith(
             ConflictGridLayout.ALLIANCE,
             [101],
             viewConfig,
         );
-        expect(client.getRankingRows).toHaveBeenCalledWith(rankingCard, viewConfig);
-        expect(client.getMetricCardValue).toHaveBeenCalledWith(metricCard, viewConfig);
+        expect(client.getRankingRows).toHaveBeenCalledWith(rankingCard);
+        expect(client.getMetricCardValue).toHaveBeenCalledWith(metricCard);
     });
 });

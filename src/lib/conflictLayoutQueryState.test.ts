@@ -135,7 +135,7 @@ describe("conflictLayoutQueryState", () => {
             order: "desc",
             columns: "name.loss:infra.off:wars",
             cc: null,
-            stats: "full",
+            stats: null,
             scope: null,
             sc0: null,
             sc1: null,
@@ -172,7 +172,6 @@ describe("conflictLayoutQueryState", () => {
     it("normalizes scoped query state into sorted deduped ids", () => {
         const query = new URLSearchParams({
             layout: "alliance",
-            stats: "scoped",
             scope: "alliance",
             sc0: "7.5.7.bad.3",
             sc1: "10.2.10",
@@ -185,17 +184,16 @@ describe("conflictLayoutQueryState", () => {
         });
     });
 
-    it("preserves hidden scoped selections when parsing a full-mode query against current state", () => {
+    it("treats scope without narrowed ids as full mode", () => {
         const query = new URLSearchParams({
             layout: "alliance",
-            stats: "full",
+            scope: "alliance",
         });
 
         expect(
             parseConflictLayoutQuery(query, {
                 ...DEFAULTS,
                 layout: 1,
-                statsMode: "full",
                 scopeEntity: "alliance",
                 scopedIdsByCoalition: [[10304], [11657]],
             }),
@@ -203,7 +201,7 @@ describe("conflictLayoutQueryState", () => {
             layout: 1,
             statsMode: "full",
             scopeEntity: null,
-            scopedIdsByCoalition: [[10304], [11657]],
+            scopedIdsByCoalition: [[], []],
         });
     });
 });

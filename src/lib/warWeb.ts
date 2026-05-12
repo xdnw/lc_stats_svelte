@@ -1,5 +1,30 @@
 import type { Conflict } from "./types";
 
+export type WarWebScopedGridMode = "loss" | "attack" | "unsupported";
+
+export type WarWebHeaderSemantics = {
+    labelKind:
+        | "loss"
+        | "consumption"
+        | "loot"
+        | "attack"
+        | "declared"
+        | "participation"
+        | "outcome"
+        | "war-type"
+        | "row-total";
+    scopedGridMode: WarWebScopedGridMode;
+    rankMode: "interaction-total" | "row-total";
+};
+
+export type WarWebScopedGridMatrixPlan = {
+    supported: boolean;
+    rowHeader: string;
+    transposeHeader: string;
+    rowTarget: "taken" | "dealt";
+    transposeTarget: "taken" | "dealt";
+};
+
 export function trimHeader(header: string) {
     if (header.includes('_value')) {
         header = `~$${header.replace('_value', '')}`;
@@ -26,6 +51,144 @@ function normalizeWarWebMatrixValue(value: unknown): number {
     return Number.isFinite(numericValue) && numericValue > 0 ? numericValue : 0;
 }
 
+export function resolveWarWebHeaderSemantics(
+    header: string,
+    headerType?: number | null,
+): WarWebHeaderSemantics {
+    if (
+        header === "loss_value" ||
+        header.startsWith("loss_") ||
+        header.endsWith("_loss") ||
+        header.endsWith("_loss_value")
+    ) {
+        return {
+            labelKind: "loss",
+            scopedGridMode: "loss",
+            rankMode: "interaction-total",
+        };
+    }
+
+    if (header.startsWith("consume_")) {
+        return {
+            labelKind: "consumption",
+            scopedGridMode: "loss",
+            rankMode: "interaction-total",
+        };
+    }
+
+    if (header === "loot_value") {
+        return {
+            labelKind: "loot",
+            scopedGridMode: "loss",
+            rankMode: "interaction-total",
+        };
+    }
+
+    if (header === "attacks" || header.endsWith("_attacks")) {
+        return {
+            labelKind: "attack",
+            scopedGridMode: "attack",
+            rankMode: "interaction-total",
+        };
+    }
+
+    if (header === "wars_1st_2_turns") {
+        return {
+            labelKind: "declared",
+            scopedGridMode: "attack",
+            rankMode: "row-total",
+        };
+    }
+
+    if (header === "wars") {
+        return {
+            labelKind: "participation",
+            scopedGridMode: "attack",
+            rankMode: "row-total",
+        };
+    }
+
+    if (
+        header === "wars_won" ||
+        header === "wars_lost" ||
+        header === "wars_expired" ||
+        header === "wars_peaced" ||
+        header === "wars_active"
+    ) {
+        return {
+            labelKind: "outcome",
+            scopedGridMode: "attack",
+            rankMode: "row-total",
+        };
+    }
+
+    if (header.endsWith("_wars")) {
+        return {
+            labelKind: "war-type",
+            scopedGridMode: "attack",
+            rankMode: "row-total",
+        };
+    }
+
+    if (headerType === 0) {
+        return {
+            labelKind: "loss",
+            scopedGridMode: "loss",
+            rankMode: "interaction-total",
+        };
+    }
+
+    return {
+        labelKind: "row-total",
+        scopedGridMode: headerType === 1 ? "attack" : "unsupported",
+        rankMode: "row-total",
+    };
+}
+
+export function resolveWarWebScopedGridMatrixPlan(
+    header: string,
+    headerType?: number | null,
+): WarWebScopedGridMatrixPlan {
+    const semantics = resolveWarWebHeaderSemantics(header, headerType);
+    if (semantics.scopedGridMode === "loss") {
+        return {
+            supported: true,
+            rowHeader: header,
+            transposeHeader: header,
+            rowTarget: "taken",
+            transposeTarget: "dealt",
+        };
+    }
+    if (semantics.scopedGridMode === "attack") {
+        return {
+            supported: true,
+            rowHeader: header,
+            transposeHeader:
+                header === "wars_won"
+                    ? "wars_lost"
+                    : header === "wars_lost"
+                      ? "wars_won"
+                      : header,
+            rowTarget: "dealt",
+            transposeTarget: "taken",
+        };
+    }
+    return {
+        supported: false,
+        rowHeader: header,
+        transposeHeader: header,
+        rowTarget: "dealt",
+        transposeTarget: "taken",
+    };
+}
+
+export function isWarWebScopedGridSupportedHeader(
+    header: string,
+    headerType?: number | null,
+): boolean {
+    return resolveWarWebScopedGridMatrixPlan(header, headerType).supported;
+}
+
 export function rankWarWebAllianceIdsByTotalMetric(
     data: Pick<Conflict, "coalitions" | "war_web">,
     header: string,
@@ -41,6 +204,7 @@ export function rankWarWebAllianceIdsByTotalMetric(
     }
 
     const matrix = data.war_web.data[headerIndex] as number[][];
+    const semantics = resolveWarWebHeaderSemantics(header);
     const totalAllianceCount = coalition0Ids.length + coalition1Ids.length;
     const rowSums = new Array<number>(totalAllianceCount).fill(0);
     const columnSums = new Array<number>(totalAllianceCount).fill(0);
@@ -60,7 +224,9 @@ export function rankWarWebAllianceIdsByTotalMetric(
 
     for (let allianceIndex = 0; allianceIndex < totalAllianceCount; allianceIndex += 1) {
         scoreByMatrixIndex[allianceIndex] =
-            rowSums[allianceIndex] + columnSums[allianceIndex];
+            semantics.rankMode === "row-total"
+                ? rowSums[allianceIndex]
+                : rowSums[allianceIndex] + columnSums[allianceIndex];
     }
 
     function rankCoalition(allianceIds: number[], offset: number): number[] {
@@ -92,50 +258,70 @@ export type WarWebMetricMeta = {
 };
 
 export function resolveWarWebMetricMeta(header: string): WarWebMetricMeta {
-    if (header.endsWith('_loss') || header.endsWith('_loss_value') || header === 'loss_value') {
-        return {
-            primaryToRowLabel: (h) => `${h} inflicted by Compared`,
-            rowToPrimaryLabel: (h) => `${h} inflicted by Selected`,
-            directionNote: (h) =>
-                `${h} counts losses inflicted by each side in battles against the other.`,
-        };
+    const semantics = resolveWarWebHeaderSemantics(header);
+    switch (semantics.labelKind) {
+        case "loss":
+            return {
+                primaryToRowLabel: (h) => `${h} inflicted by Compared`,
+                rowToPrimaryLabel: (h) => `${h} inflicted by Selected`,
+                directionNote: (h) =>
+                    `${h} counts losses suffered by the row side in battles against the other side.`,
+            };
+        case "consumption":
+            return {
+                primaryToRowLabel: (h) => `${h} consumed by Selected`,
+                rowToPrimaryLabel: (h) => `${h} consumed by Compared`,
+                directionNote: (h) =>
+                    `${h} is the resources consumed by each side during battles against the other.`,
+            };
+        case "loot":
+            return {
+                primaryToRowLabel: () => "Loot taken by Compared",
+                rowToPrimaryLabel: () => "Loot taken by Selected",
+                directionNote: () =>
+                    "loot_value is the loot taken by each side from the other.",
+            };
+        case "attack":
+            return {
+                primaryToRowLabel: (h) => `${h} by Selected`,
+                rowToPrimaryLabel: (h) => `${h} by Compared`,
+                directionNote: (h) =>
+                    `${h} counts attacks launched by each side against the other.`,
+            };
+        case "declared":
+            return {
+                primaryToRowLabel: () => "Declared by Selected",
+                rowToPrimaryLabel: () => "Declared by Compared",
+                directionNote: () =>
+                    "wars_1st_2_turns counts wars declared by each side in the first two turns of the conflict.",
+            };
+        case "participation":
+            return {
+                primaryToRowLabel: () => "Wars started by Selected",
+                rowToPrimaryLabel: () => "Wars started by Compared",
+                directionNote: () =>
+                    "wars counts wars started by the row side against the other side.",
+            };
+        case "outcome":
+            return {
+                primaryToRowLabel: (h) => `${h} as attacker: Selected`,
+                rowToPrimaryLabel: (h) => `${h} as attacker: Compared`,
+                directionNote: (h) =>
+                    `${h} counts attacker-side war outcomes for each side against the other.`,
+            };
+        case "war-type":
+            return {
+                primaryToRowLabel: (h) => `${h} started by Selected`,
+                rowToPrimaryLabel: (h) => `${h} started by Compared`,
+                directionNote: (h) =>
+                    `${h} counts wars of that type started by each side.`,
+            };
+        default:
+            return {
+                primaryToRowLabel: (h) => `${h} by Selected side`,
+                rowToPrimaryLabel: (h) => `${h} by Compared side`,
+                directionNote: (h) =>
+                    `${h} is stored from each row side's own perspective against the other side.`,
+            };
     }
-    if (header.startsWith('consume_')) {
-        return {
-            primaryToRowLabel: (h) => `${h} consumed by Selected`,
-            rowToPrimaryLabel: (h) => `${h} consumed by Compared`,
-            directionNote: (h) =>
-                `${h} is the resources consumed by each side during battles against the other.`,
-        };
-    }
-    if (header === 'loot_value') {
-        return {
-            primaryToRowLabel: () => 'Loot taken by Compared',
-            rowToPrimaryLabel: () => 'Loot taken by Selected',
-            directionNote: () =>
-                'loot_value is the loot taken by each side from the other.',
-        };
-    }
-    if (header.endsWith('_attacks') || header === 'attacks') {
-        return {
-            primaryToRowLabel: (h) => `${h} by Selected`,
-            rowToPrimaryLabel: (h) => `${h} by Compared`,
-            directionNote: (h) =>
-                `${h} counts attacks launched by each side against the other.`,
-        };
-    }
-    if (header.startsWith('wars_') || header.endsWith('_wars') || header === 'wars') {
-        return {
-            primaryToRowLabel: (h) => `${h} as attacker: Selected`,
-            rowToPrimaryLabel: (h) => `${h} as attacker: Compared`,
-            directionNote: (h) =>
-                `${h} counts wars where each side was the attacker/initiator.`,
-        };
-    }
-    return {
-        primaryToRowLabel: (h) => `${h} (Compared → Selected)`,
-        rowToPrimaryLabel: (h) => `${h} (Selected → Compared)`,
-        directionNote: (h) =>
-            `${h}: "Selected" is the value attributed to Compared coalition, "Compared" to the Selected coalition.`,
-    };
 }

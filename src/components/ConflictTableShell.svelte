@@ -45,9 +45,6 @@
     export let compactControls = false;
     export let statsMode: ConflictGridStatsMode = "full";
     export let enableScopedAllianceMode = false;
-    export let onStatsModeChange:
-        | ((mode: ConflictGridStatsMode) => void)
-        | null = null;
     export let allianceScopeCoalitions: AllianceScopeCoalition[] = [];
     export let scopedAllianceIdsByCoalition: [number[], number[]] = [[], []];
     export let onScopedAllianceIdsChange:
@@ -55,6 +52,8 @@
         | null = null;
     export let scopedModeDescription =
         "Scoped matchup stats change the numbers. The Alliance name filter only changes which rows stay visible.";
+    export let fullModeDescription =
+        "Leaving both sides at all alliances keeps full conflict stats. Pick a narrower alliance scope on either side to compare matchups.";
     export let layoutPresetKeys: string[] = [];
     export let selectedLayoutPresetKey: string | null = null;
     export let onLayoutPresetSelect: ((key: string) => void) | null = null;
@@ -190,10 +189,6 @@
         return `Coalition ${coalitionIndex + 1} scope: ${selectedIds.length} alliances`;
     }
 
-    function handleStatsModeClick(nextMode: ConflictGridStatsMode): void {
-        onStatsModeChange?.(nextMode);
-    }
-
     function handleScopeCommit(
         coalitionIndex: 0 | 1,
         event: CustomEvent<{ ids: number[] }>,
@@ -316,52 +311,41 @@
 {#if enableScopedAllianceMode && currentLayout === 1}
     <div class="ux-conflict-scope-shell ux-surface p-2 mb-2">
         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-2">
-            <div class="fw-bold">Alliance stats mode</div>
-            <div class="btn-group btn-group-sm" role="group" aria-label="Alliance stats mode">
-                <button
-                    class="btn ux-layout-preset-button"
-                    class:is-active={statsMode === "full"}
-                    type="button"
-                    on:click={() => handleStatsModeClick("full")}>Full conflict stats</button
-                >
-                <button
-                    class="btn ux-layout-preset-button"
-                    class:is-active={statsMode === "scoped"}
-                    type="button"
-                    on:click={() => handleStatsModeClick("scoped")}>Scoped matchup stats</button
-                >
-            </div>
+            <div class="fw-bold">Alliance matchup scope</div>
         </div>
 
         {#if statsMode === "scoped"}
             <p class="ux-muted mb-2">{scopedModeDescription}</p>
-            <div class="d-flex gap-2 flex-wrap">
-                <AllianceFilterModal
-                    title="Coalition 1 scope"
-                    description="Choose the Coalition 1 alliances included in scoped matchup stats. Leaving this empty keeps all Coalition 1 alliances in scope."
-                    coalitions={allianceScopeCoalitions}
-                    selectedIds={scopedAllianceIdsByCoalition[0]}
-                    mode="coalition-scoped"
-                    coalitionIndex={0}
-                    validationMode="none"
-                    buttonLabel={scopeSelectionSummary(0)}
-                    size="sm"
-                    on:commit={(event) => handleScopeCommit(0, event)}
-                />
-                <AllianceFilterModal
-                    title="Coalition 2 scope"
-                    description="Choose the Coalition 2 alliances included in scoped matchup stats. Leaving this empty keeps all Coalition 2 alliances in scope."
-                    coalitions={allianceScopeCoalitions}
-                    selectedIds={scopedAllianceIdsByCoalition[1]}
-                    mode="coalition-scoped"
-                    coalitionIndex={1}
-                    validationMode="none"
-                    buttonLabel={scopeSelectionSummary(1)}
-                    size="sm"
-                    on:commit={(event) => handleScopeCommit(1, event)}
-                />
-            </div>
+        {:else}
+            <p class="ux-muted mb-2">{fullModeDescription}</p>
         {/if}
+
+        <div class="d-flex gap-2 flex-wrap">
+            <AllianceFilterModal
+                title="Coalition 1 scope"
+                description="Choose the Coalition 1 alliances included in matchup stats. Leaving this empty keeps all Coalition 1 alliances in scope."
+                coalitions={allianceScopeCoalitions}
+                selectedIds={scopedAllianceIdsByCoalition[0]}
+                mode="coalition-scoped"
+                coalitionIndex={0}
+                validationMode="none"
+                buttonLabel={scopeSelectionSummary(0)}
+                size="sm"
+                on:commit={(event) => handleScopeCommit(0, event)}
+            />
+            <AllianceFilterModal
+                title="Coalition 2 scope"
+                description="Choose the Coalition 2 alliances included in matchup stats. Leaving this empty keeps all Coalition 2 alliances in scope."
+                coalitions={allianceScopeCoalitions}
+                selectedIds={scopedAllianceIdsByCoalition[1]}
+                mode="coalition-scoped"
+                coalitionIndex={1}
+                validationMode="none"
+                buttonLabel={scopeSelectionSummary(1)}
+                size="sm"
+                on:commit={(event) => handleScopeCommit(1, event)}
+            />
+        </div>
     </div>
 {/if}
 

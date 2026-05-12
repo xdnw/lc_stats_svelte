@@ -9,6 +9,9 @@ import { ConflictGridLayout } from "./conflictGrid/rowIds";
 import { parseConflictLayoutQuery } from "./conflictLayoutQueryState";
 import type { GridPageSize, GridQueryState } from "./grid/types";
 import {
+    normalizeConflictGridScopeIds,
+} from "./conflictGrid/protocol";
+import {
     DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET,
     createDefaultConflictTableLayoutState,
     isConflictTableLayoutStateEqual,
@@ -16,6 +19,10 @@ import {
     type ConflictTableLayoutState,
 } from "./conflictTablePresets";
 import { normalizeConflictLayoutColumns } from "./conflictLayoutQueryState";
+
+export type ConflictTableScopeCoalition = {
+    alliance_ids: number[];
+};
 
 type ConflictTableComparableStateInput = {
     sort: string;
@@ -55,23 +62,148 @@ export function getConflictTableCustomColumnsForGrid(
 export function buildConflictTableViewConfig(options: {
     layoutState: ConflictTableLayoutState;
     customColumnsForGrid: ConflictCustomColumnConfig[];
+    scopeCoalitions?: ConflictTableScopeCoalition[] | null;
 }): ConflictGridViewConfig {
+    const normalizedLayoutState = normalizeConflictTableScopeState(
+        options.layoutState,
+        options.scopeCoalitions,
+    );
     const scope: ConflictGridScopeConfig | null =
-        options.layoutState.statsMode === "scoped" && options.layoutState.scopeEntity
+        normalizedLayoutState.statsMode === "scoped" &&
+        normalizedLayoutState.scopeEntity
             ? {
-                entity: options.layoutState.scopeEntity,
+                entity: normalizedLayoutState.scopeEntity,
                 coalitionEntityIds: [
-                    [...options.layoutState.scopedIdsByCoalition[0]],
-                    [...options.layoutState.scopedIdsByCoalition[1]],
+                    [...normalizedLayoutState.scopedIdsByCoalition[0]],
+                    [...normalizedLayoutState.scopedIdsByCoalition[1]],
                 ],
             }
             : null;
 
     return {
         customColumns: options.customColumnsForGrid,
-        statsMode: options.layoutState.statsMode,
+        statsMode: normalizedLayoutState.statsMode,
         scope,
     };
+}
+
+function normalizeScopedIdsAgainstAvailable(
+    scopedIds: number[],
+    availableIds: number[],
+): number[] {
+    if (availableIds.length === 0) {
+        return [];
+    }
+    const availableIdSet = new Set(availableIds);
+    return scopedIds.filter((id) => availableIdSet.has(id));
+}
+
+export function normalizeConflictTableScopeState(
+    layoutState: ConflictTableLayoutState,
+    scopeCoalitions?: ConflictTableScopeCoalition[] | null,
+): ConflictTableLayoutState {
+    const scopedIdsByCoalition: [number[], number[]] = [
+        [...layoutState.scopedIdsByCoalition[0]],
+        [...layoutState.scopedIdsByCoalition[1]],
+    ];
+
+    if (layoutState.scopeEntity !== "alliance") {
+        const hasAnyScopedIds =
+            scopedIdsByCoalition[0].length > 0 || scopedIdsByCoalition[1].length > 0;
+        return {
+            ...layoutState,
+            statsMode:
+                layoutState.statsMode === "scoped" &&
+                layoutState.scopeEntity != null &&
+                hasAnyScopedIds
+                    ? "scoped"
+                    : "full",
+            scopeEntity:
+                layoutState.statsMode === "scoped" && hasAnyScopedIds
+                    ? layoutState.scopeEntity
+                    : null,
+            scopedIdsByCoalition,
+        };
+    }
+
+    const availableIdsByCoalition: [number[], number[]] = [
+        normalizeConflictGridScopeIds(scopeCoalitions?.[0]?.alliance_ids ?? []),
+        normalizeConflictGridScopeIds(scopeCoalitions?.[1]?.alliance_ids ?? []),
+    ];
+    const hasAvailableCoalitionIds =
+        availableIdsByCoalition[0].length > 0 || availableIdsByCoalition[1].length > 0;
+    if (!hasAvailableCoalitionIds) {
+        const hasAnyScopedIds =
+            scopedIdsByCoalition[0].length > 0 || scopedIdsByCoalition[1].length > 0;
+        return {
+            ...layoutState,
+            statsMode: hasAnyScopedIds ? "scoped" : "full",
+            scopeEntity: hasAnyScopedIds ? "alliance" : null,
+            scopedIdsByCoalition,
+        };
+    }
+
+    const filteredScopedIdsByCoalition: [number[], number[]] = [
+        availableIdsByCoalition[0].length > 0
+            ? normalizeScopedIdsAgainstAvailable(
+                scopedIdsByCoalition[0],
+                availableIdsByCoalition[0],
+            )
+            : scopedIdsByCoalition[0],
+        availableIdsByCoalition[1].length > 0
+            ? normalizeScopedIdsAgainstAvailable(
+                scopedIdsByCoalition[1],
+                availableIdsByCoalition[1],
+            )
+            : scopedIdsByCoalition[1],
+    ];
+
+    const hasNarrowerScopedSelection = filteredScopedIdsByCoalition.some(
+        (scopedIds, coalitionIndex) => {
+            const availableIds = availableIdsByCoalition[coalitionIndex as 0 | 1];
+            return (
+                scopedIds.length > 0 &&
+                (availableIds.length === 0 || scopedIds.length < availableIds.length)
+            );
+        },
+    );
+
+    return {
+        ...layoutState,
+        statsMode: hasNarrowerScopedSelection ? "scoped" : "full",
+        scopeEntity: hasNarrowerScopedSelection ? "alliance" : null,
+        scopedIdsByCoalition: filteredScopedIdsByCoalition,
+    };
+}
+
+export function getConflictTableStatsMode(
+    layoutState: ConflictTableLayoutState,
+    scopeCoalitions?: ConflictTableScopeCoalition[] | null,
+): ConflictTableLayoutState["statsMode"] {
+    return normalizeConflictTableScopeState(layoutState, scopeCoalitions).statsMode;
+}
+
+export function applyConflictTableAllianceScopeSelection(options: {
+    layoutState: ConflictTableLayoutState;
+    coalitionIndex: 0 | 1;
+    ids: number[];
+    scopeCoalitions?: ConflictTableScopeCoalition[] | null;
+}): ConflictTableLayoutState {
+    const nextScopedIdsByCoalition: [number[], number[]] = [
+        [...options.layoutState.scopedIdsByCoalition[0]],
+        [...options.layoutState.scopedIdsByCoalition[1]],
+    ];
+    nextScopedIdsByCoalition[options.coalitionIndex] = [...options.ids];
+
+    return normalizeConflictTableScopeState(
+        {
+            ...options.layoutState,
+            statsMode: "scoped",
+            scopeEntity: "alliance",
+            scopedIdsByCoalition: nextScopedIdsByCoalition,
+        },
+        options.scopeCoalitions,
+    );
 }
 
 export function buildConflictTableGridInitialState(options: {
