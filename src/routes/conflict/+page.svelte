@@ -4,10 +4,9 @@
     import { onDestroy, onMount } from "svelte";
     import Breadcrumbs from "../../components/Breadcrumbs.svelte";
     import ConflictKpiSection from "../../components/ConflictKpiSection.svelte";
-    import ConflictRouteTabs from "../../components/ConflictRouteTabs.svelte";
+    import ConflictTableShell from "../../components/ConflictTableShell.svelte";
     import Icon from "../../components/Icon.svelte";
     import Progress from "../../components/Progress.svelte";
-    import ShareResetBar from "../../components/ShareResetBar.svelte";
     import { appConfig as config } from "$lib/appConfig";
     import { getAavaMetricLabel } from "$lib/aava";
     import {
@@ -76,7 +75,6 @@
     import { layoutTabFromIndex } from "$lib/conflictTabs";
     import { formatAllianceName, formatDate, formatDuration, formatNationName } from "$lib/formatting";
     import { getVisGlobal } from "$lib/globals";
-    import GridLoadingShell from "$lib/grid/GridLoadingShell.svelte";
     import {
         parseGridPageSizeQueryState,
         serializeGridPageSizeQueryState,
@@ -109,15 +107,6 @@
         setQueryParams,
     } from "$lib/queryState";
     import { getPageStorageKey, saveCurrentQueryParams } from "$lib/queryStorage";
-    import {
-        buildStringSelectionItems,
-        firstSelectedString,
-        validateSingleSelection,
-    } from "$lib/selectionModalHelpers";
-    import type {
-        SelectionId,
-        SelectionModalItem,
-    } from "$lib/selection/types";
     import type { ColumnPreset } from "$lib/columnPresets";
     import {
         formatDatasetProvenance,
@@ -176,15 +165,10 @@
     let draggingWidgetId: string | null = null;
     let kpiCollapsed = false;
     let showKpiBuilderModal = false;
-    let showPresetOverflowMenu = false;
     let selectedLayoutPresetKey: string | null = DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET_KEY;
 
     let rankingRowsByWidgetId: Record<string, ConflictKpiRankingRow[] | undefined> = {};
     let metricValuesByWidgetId: Record<string, number | null | undefined> = {};
-
-    let layoutPresetViewportEl: HTMLDivElement | null = null;
-    let layoutPresetButtonsEl: HTMLDivElement | null = null;
-    let layoutPresetResizeObserver: ResizeObserver | null = null;
 
     let selectedAllianceIdsForKpi = new Set<number>();
     let selectedNationIdsForKpi = new Set<number>();
@@ -744,10 +728,6 @@
         });
     }
 
-    function buildLayoutPresetItems(): SelectionModalItem[] {
-        return buildStringSelectionItems(layoutPresetKeys);
-    }
-
     function syncMetricOptions(columns: Array<{
         key: string;
         title: string;
@@ -1030,18 +1010,8 @@
         return detectConflictTableLayoutPresetKey(_layoutData);
     }
 
-    function updateLayoutPresetMode(): void {
-        if (!layoutPresetViewportEl || !layoutPresetButtonsEl) {
-            showPresetOverflowMenu = true;
-            return;
-        }
-        showPresetOverflowMenu =
-            layoutPresetButtonsEl.scrollWidth > layoutPresetViewportEl.clientWidth;
-    }
-
     function requestLayoutPresetModalHydration(): void {
         if (
-            !showPresetOverflowMenu ||
             !tableReady ||
             selectionModalComponent ||
             layoutPresetModalLoadPromise
@@ -1051,7 +1021,6 @@
 
         scheduleIdleWork(() => {
             if (
-                !showPresetOverflowMenu ||
                 !tableReady ||
                 selectionModalComponent ||
                 layoutPresetModalLoadPromise
@@ -1074,14 +1043,6 @@
 
     function closeKpiBuilderModal(): void {
         showKpiBuilderModal = false;
-    }
-
-    function applyLayoutPresetModal(
-        event: CustomEvent<{ ids: SelectionId[] }>,
-    ): void {
-        const key = firstSelectedString(event.detail.ids);
-        if (!key || !(key in layouts)) return;
-        applyLayoutPresetKey(key);
     }
 
     function queryDefaults() {
@@ -1595,12 +1556,6 @@
     $: virtualConflictEditUrl = trimmedConflictId
         ? `https://locutus.link/#/temporary-conflicts?conflictId=${encodeURIComponent(trimmedConflictId)}`
         : null;
-    $: if (layoutPresetViewportEl && layoutPresetButtonsEl) {
-        updateLayoutPresetMode();
-    }
-    $: if (showPresetOverflowMenu && tableReady && !selectionModalComponent) {
-        requestLayoutPresetModalHydration();
-    }
     $: if (tableReady && postsData && timelineHostElement && !timelineReady) {
         observeTimelineVisibility();
     }
@@ -1658,23 +1613,9 @@
             },
         });
 
-        if (typeof ResizeObserver !== "undefined") {
-            layoutPresetResizeObserver = new ResizeObserver(() => {
-                updateLayoutPresetMode();
-            });
-            if (layoutPresetViewportEl) {
-                layoutPresetResizeObserver.observe(layoutPresetViewportEl);
-            }
-            if (layoutPresetButtonsEl) {
-                layoutPresetResizeObserver.observe(layoutPresetButtonsEl);
-            }
-        }
-
-        window.setTimeout(updateLayoutPresetMode, 0);
     });
 
     onDestroy(() => {
-        layoutPresetResizeObserver?.disconnect();
         disconnectTimelineObserver();
         destroyClient();
     });
@@ -1733,140 +1674,115 @@
             </div>
         {/if}
     </h1>
-
-                            <ConflictRouteTabs
-                                conflictId={conflictId}
-                                active={layoutTabFromIndex(_layoutData.layout)}
-                                mode="layout-picker"
-                                routeKind="single"
-                                currentLayout={_layoutData.layout}
-                                onLayoutSelect={handleClick}
-                            />
-
-    <ul
-        class="layout-picker-bar ux-floating-controls ux-compact-controls nav nav-pills m-0 p-2 ux-surface mb-3 d-flex flex-wrap gap-1"
+    <ConflictTableShell
+        conflictId={conflictId}
+        activeTab={layoutTabFromIndex(_layoutData.layout)}
+        routeKind="single"
+        currentLayout={_layoutData.layout}
+        onLayoutSelect={handleClick}
+        compactControls={true}
+        {layoutPresetKeys}
+        {selectedLayoutPresetKey}
+        onLayoutPresetSelect={applyLayoutPresetKey}
+        enablePresetOverflowMenu={true}
+        {selectionModalComponent}
+        onRequestLayoutPresetModalHydration={requestLayoutPresetModalHydration}
+        columnPresetManagerComponent={columnPresetManagerComponent}
+        currentColumns={_layoutData.columns}
+        currentCustomColumns={_layoutData.customColumns}
+        currentSort={_layoutData.sort}
+        currentOrder={_layoutData.order}
+        currentKpis={presetCards.map((card) => card.key)}
+        currentKpiConfig={{
+            widgets: kpiWidgets,
+            presetCards,
+            rankingCards,
+            metricCards,
+        }}
+        onColumnPresetLoad={handleColumnPresetLoad}
+        onReset={resetFilters}
+        onSharePrepare={syncShareStateToUrl}
+        resetDirty={isResetDirty}
+        gridComponent={dataGridComponent}
+        provider={conflictGridProvider}
+        initialState={conflictGridInitialState}
+        gridResetKey={`${conflictId ?? "conflict"}:${_layoutData.layout}:${conflictGridResetVersion}`}
+        exportBaseFileName={`conflict-${conflictId ?? "conflict"}-overview`}
+        exportDatasetKey="overview"
+        exportDatasetLabel="Conflict overview"
+        exportButtonLabel="Export"
+        columnFooterActionLabel="Conditional columns"
+        columnFooterActionButtonClass="btn ux-btn ux-btn-danger btn-sm fw-bold"
+        emptyMessage="No rows match the current view."
+        loadingMessage={metaReady ? "Loading table..." : "Loading conflict dataset..."}
+        caption={`Conflict ${conflictName || conflictId || "conflict"} ${currentLayoutLabel} grid`}
+        gridPageSizePreference={conflictGridPageSizePreference}
+        onGridReady={handleConflictGridReady}
+        onGridStateChange={handleConflictGridStateChange}
+        onGridColumnAction={openConflictCustomColumnModal}
+        onGridSelectionChange={handleConflictGridSelectionChange}
+        onGridCellAction={handleConflictGridCellAction}
+        onGridQueryResult={handleConflictGridQueryResult}
+        onGridError={handleConflictGridError}
     >
-        <li class="layout-preset-slot d-flex align-items-center gap-2 me-1">
-            <span>Layout Picker:</span>
-            <div class="layout-preset-viewport" bind:this={layoutPresetViewportEl}>
-                <div
-                    class="layout-preset-buttons"
-                    class:layout-preset-buttons-hidden={showPresetOverflowMenu}
-                    bind:this={layoutPresetButtonsEl}
-                >
-                    {#each layoutPresetKeys as key}
-                        <button
-                            class="btn btn-sm ux-layout-preset-button"
-                            class:is-active={selectedLayoutPresetKey === key}
-                            on:click={() => applyLayoutPresetKey(key)}>{key}</button
-                        >
-                    {/each}
-                </div>
-                {#if showPresetOverflowMenu}
-                    {#if selectionModalComponent}
-                        <svelte:component
-                            this={selectionModalComponent}
-                            title="Choose Layout Preset"
-                            description="Pick a preset column layout for the current conflict table."
-                            items={buildLayoutPresetItems()}
-                            selectedIds={selectedLayoutPresetKey
-                                ? [selectedLayoutPresetKey as string]
-                                : []}
-                            applyLabel="Use preset"
-                            singleSelect={true}
-                            searchPlaceholder="Search presets..."
-                            buttonClass="btn btn-sm ux-layout-preset-button layout-preset-more"
-                            buttonLabel="More presets"
-                            size="sm"
-                            on:apply={applyLayoutPresetModal}
-                            validateSelection={(ids) =>
-                                validateSingleSelection(ids, "layout preset")}
-                        />
-                    {:else}
-                        <button
-                            class="btn btn-sm ux-layout-preset-button layout-preset-more"
-                            type="button"
-                            disabled
-                        >
-                            Loading presets...
-                        </button>
-                    {/if}
-                {/if}
-            </div>
-        </li>
-
-        <li>
-            {#if columnPresetManagerComponent}
-                <svelte:component
-                    this={columnPresetManagerComponent}
-                    currentColumns={_layoutData.columns}
-                    currentCustomColumns={_layoutData.customColumns}
-                    currentSort={_layoutData.sort}
-                    currentOrder={_layoutData.order}
-                    currentKpis={presetCards.map((card) => card.key)}
-                    currentKpiConfig={{
-                        widgets: kpiWidgets,
-                        presetCards,
-                        rankingCards,
-                        metricCards,
-                    }}
-                    on:load={(event) => handleColumnPresetLoad(event.detail.preset)}
-                />
-            {:else}
-                <button class="btn ux-btn btn-sm" type="button" disabled>
-                    Loading layouts...
-                </button>
+        <svelte:fragment slot="toolbar-items">
+            {#if kpiCollapsed}
+                <li>
+                    <button class="btn ux-btn btn-sm" on:click={showKpi}>Show KPI</button>
+                </li>
             {/if}
-        </li>
 
-        {#if kpiCollapsed}
-            <li>
-                <button class="btn ux-btn btn-sm" on:click={showKpi}
-                    >Show KPI</button
+            <li class="ms-auto">
+                <button class="btn ux-btn btn-sm" on:click={openKpiBuilderModal}
+                    >KPI Builder</button
                 >
             </li>
-        {/if}
+        </svelte:fragment>
 
-        <li class="ms-auto">
-            <button class="btn ux-btn btn-sm" on:click={openKpiBuilderModal}
-                >KPI Builder</button
-            >
-        </li>
-
-        <li class="d-flex flex-wrap gap-1 justify-content-end">
-            <ShareResetBar
-                onReset={resetFilters}
-                onSharePrepare={syncShareStateToUrl}
-                resetDirty={isResetDirty}
+        <svelte:fragment slot="beforeGrid">
+            <ConflictKpiSection
+                visible={!kpiCollapsed}
+                presetReady={presetKpiReady}
+                {kpiWidgets}
+                {draggingWidgetId}
+                {durationSoFar}
+                warsTracked={presetMetrics?.warsTracked ?? null}
+                totalDamage={presetMetrics?.totalDamage ?? null}
+                damageGap={presetMetrics?.damageGap ?? null}
+                leadingCoalition={presetMetrics?.leadingCoalition ?? null}
+                coalitionSummary={presetMetrics?.coalitionSummary ?? null}
+                offWarsPerNationStats={presetMetrics?.offWarsPerNationStats ?? null}
+                {secondaryReady}
+                {rankingRowsByWidgetId}
+                {metricValuesByWidgetId}
+                {formatKpiNumber}
+                {metricLabel}
+                {widgetScopeLabel}
+                {getAavaMetricLabel}
+                on:toggleCollapse={toggleKpiCollapsed}
+                on:startDrag={(event) => startWidgetDrag(event.detail.id)}
+                on:endDrag={endWidgetDrag}
+                on:dropOn={(event) => dropWidgetOn(event.detail.id)}
+                on:removeWidget={(event) => kpiWidgetActions.removeWidget(event.detail.id)}
             />
-        </li>
-    </ul>
 
-    <ConflictKpiSection
-        visible={!kpiCollapsed}
-        presetReady={presetKpiReady}
-        {kpiWidgets}
-        {draggingWidgetId}
-        {durationSoFar}
-        warsTracked={presetMetrics?.warsTracked ?? null}
-        totalDamage={presetMetrics?.totalDamage ?? null}
-        damageGap={presetMetrics?.damageGap ?? null}
-        leadingCoalition={presetMetrics?.leadingCoalition ?? null}
-        coalitionSummary={presetMetrics?.coalitionSummary ?? null}
-        offWarsPerNationStats={presetMetrics?.offWarsPerNationStats ?? null}
-        {secondaryReady}
-        {rankingRowsByWidgetId}
-        {metricValuesByWidgetId}
-        {formatKpiNumber}
-        {metricLabel}
-        {widgetScopeLabel}
-        {getAavaMetricLabel}
-        on:toggleCollapse={toggleKpiCollapsed}
-        on:startDrag={(event) => startWidgetDrag(event.detail.id)}
-        on:endDrag={endWidgetDrag}
-        on:dropOn={(event) => dropWidgetOn(event.detail.id)}
-        on:removeWidget={(event) => kpiWidgetActions.removeWidget(event.detail.id)}
-    />
+            {#if !metaReady && !_loadError && !kpiCollapsed}
+                <Progress />
+            {/if}
+
+            {#if _loadError}
+                <div
+                    class="alert alert-danger m-2 d-flex justify-content-between align-items-center"
+                >
+                    <span>{_loadError}</span>
+                    <button
+                        class="btn btn-sm btn-outline-danger fw-bold"
+                        on:click={retryLoad}>Retry</button
+                    >
+                </div>
+            {/if}
+        </svelte:fragment>
+    </ConflictTableShell>
 
     {#if kpiBuilderModalComponent}
         <svelte:component
@@ -1955,55 +1871,6 @@
         />
     {/if}
 
-    {#if !metaReady && !_loadError && !kpiCollapsed}
-        <Progress />
-    {/if}
-
-    {#if _loadError}
-        <div
-            class="alert alert-danger m-2 d-flex justify-content-between align-items-center"
-        >
-            <span>{_loadError}</span>
-            <button
-                class="btn btn-sm btn-outline-danger fw-bold"
-                on:click={retryLoad}>Retry</button
-            >
-        </div>
-    {/if}
-
-    {#if conflictGridProvider}
-        {#if dataGridComponent}
-            <svelte:component
-                this={dataGridComponent}
-                provider={conflictGridProvider}
-                initialState={conflictGridInitialState}
-                resetKey={`${conflictId ?? "conflict"}:${_layoutData.layout}:${conflictGridResetVersion}`}
-                exportBaseFileName={`conflict-${conflictId ?? "conflict"}-overview`}
-                exportDatasetKey="overview"
-                exportDatasetLabel="Conflict overview"
-                exportButtonLabel="Export"
-                columnFooterActionLabel="Conditional columns"
-                columnFooterActionButtonClass="btn ux-btn ux-btn-danger btn-sm fw-bold"
-                emptyMessage="No rows match the current view."
-                loadingMessage={metaReady ? "Loading table..." : "Loading conflict dataset..."}
-                caption={`Conflict ${conflictName || conflictId || "conflict"} ${currentLayoutLabel} grid`}
-                on:ready={handleConflictGridReady}
-                on:stateChange={handleConflictGridStateChange}
-                on:columnAction={openConflictCustomColumnModal}
-                on:selectionChange={handleConflictGridSelectionChange}
-                on:cellAction={handleConflictGridCellAction}
-                on:queryResult={handleConflictGridQueryResult}
-                on:error={handleConflictGridError}
-            />
-        {:else}
-            <GridLoadingShell
-                loadingMessage={metaReady ? "Loading table..." : "Loading conflict dataset..."}
-                caption={`Conflict ${conflictName || conflictId || "conflict"} ${currentLayoutLabel} grid`}
-                pageSize={conflictGridPageSizePreference}
-            />
-        {/if}
-    {/if}
-
     {#if _layoutData.layout == ConflictGridLayout.COALITION}
         <hr />
         <div class="row m-0">
@@ -2041,40 +1908,3 @@
     {/if}
 </div>
 
-<style>
-    .layout-preset-slot {
-        min-width: 0;
-        flex: 1 1 640px;
-    }
-
-    .layout-preset-viewport {
-        min-width: 0;
-        flex: 1 1 auto;
-        overflow: hidden;
-        position: relative;
-    }
-
-    .layout-preset-buttons {
-        display: inline-flex;
-        flex-wrap: nowrap;
-        gap: 0.25rem;
-        white-space: nowrap;
-    }
-
-    .layout-preset-buttons-hidden {
-        visibility: hidden;
-        pointer-events: none;
-    }
-
-    :global(.layout-preset-more) {
-        position: absolute;
-        top: 0;
-        left: 0;
-    }
-
-    @media (max-width: 991.98px) {
-        .layout-preset-slot {
-            flex: 1 1 100%;
-        }
-    }
-</style>

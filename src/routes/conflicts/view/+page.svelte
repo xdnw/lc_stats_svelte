@@ -6,15 +6,18 @@
     import { onDestroy, onMount } from "svelte";
     import Breadcrumbs from "../../../components/Breadcrumbs.svelte";
     import ColumnPresetManager from "../../../components/ColumnPresetManager.svelte";
-    import ConflictRouteTabs from "../../../components/ConflictRouteTabs.svelte";
+    import ConflictTableShell from "../../../components/ConflictTableShell.svelte";
     import Progress from "../../../components/Progress.svelte";
-    import ShareResetBar from "../../../components/ShareResetBar.svelte";
     import { appConfig as config } from "$lib/appConfig";
     import { createCompositeConflictGridSession } from "$lib/compositeConflictGrid/session";
     import type {
         CompositeConflictGridClient,
         CompositeConflictGridSession,
     } from "$lib/compositeConflictGrid/types";
+    import type {
+        ConflictCustomColumnConfig,
+        ConflictCustomMetricOption,
+    } from "$lib/conflictCustomColumns";
     import { createConflictGridProvider } from "$lib/conflictGrid/conflictGridProvider";
     import DataGrid from "$lib/grid/DataGrid.svelte";
     import {
@@ -44,7 +47,11 @@
         layoutTabFromIndex,
     } from "$lib/conflictTabs";
     import type { ColumnPreset } from "$lib/columnPresets";
-    import type { GridPageSize, GridQueryState } from "$lib/grid/types";
+    import type {
+        GridBootstrapResult,
+        GridPageSize,
+        GridQueryState,
+    } from "$lib/grid/types";
     import { yieldToMain } from "$lib/misc";
     import {
         CONFLICT_TABLE_LAYOUT_PRESETS,
@@ -66,6 +73,11 @@
         getConflictTableCustomColumnsForGrid,
         parseConflictTableRouteState,
     } from "$lib/conflictTableRouteState";
+
+    type ConflictCustomColumnModalComponent =
+        typeof import("../../../components/ConflictCustomColumnModal.svelte").default;
+    type ConflictCustomColumnAuthoringModule =
+        typeof import("$lib/conflictCustomColumnAuthoring");
 
     const Layout = {
         COALITION: 0,
@@ -104,6 +116,22 @@
     let compositeGridResetVersion = 0;
     let mergeDiagnostics: CompositeMergeDiagnostics | null = null;
     let mergeRequestId = 0;
+    let customMetricSourceColumns: Array<{ key: string; title: string }> = [];
+    let customMetricOptions: ConflictCustomMetricOption[] = [];
+    let customMetricKeys: string[] = [];
+    let conflictCustomColumnModalComponent: ConflictCustomColumnModalComponent | null = null;
+    let buildConflictCustomMetricOptions:
+        | ConflictCustomColumnAuthoringModule["buildConflictCustomMetricOptions"]
+        | null = null;
+    let upsertConflictCustomColumnState:
+        | ConflictCustomColumnAuthoringModule["upsertConflictCustomColumnState"]
+        | null = null;
+    let deleteConflictCustomColumnState:
+        | ConflictCustomColumnAuthoringModule["deleteConflictCustomColumnState"]
+        | null = null;
+    let showConflictCustomColumnModal = false;
+    let conflictCustomColumnModalLoadPromise: Promise<void> | null = null;
+    let conflictCustomColumnAuthoringLoadPromise: Promise<void> | null = null;
 
     let layoutState = createDefaultConflictTableLayoutState();
     let selectedLayoutPresetKey: string | null = DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET_KEY;
@@ -181,6 +209,23 @@
             layoutState,
             pageSizePreference: compositeGridPageSizePreference,
         });
+    }
+
+    function syncConflictCustomMetricOptions(): void {
+        if (!buildConflictCustomMetricOptions) {
+            return;
+        }
+
+        customMetricOptions = buildConflictCustomMetricOptions(customMetricSourceColumns);
+        customMetricKeys = customMetricOptions.map((option) => option.value);
+    }
+
+    function syncMetricOptions(columns: Array<{
+        key: string;
+        title: string;
+    }>): void {
+        customMetricSourceColumns = columns.map(({ key, title }) => ({ key, title }));
+        syncConflictCustomMetricOptions();
     }
 
     function resetCompositeGridState(): void {
@@ -267,6 +312,143 @@
     }
 
     function prepareShareLink(): void {
+        syncQueryAndStorage(true);
+    }
+
+    async function ensureConflictCustomColumnModalLoaded(): Promise<void> {
+        if (conflictCustomColumnModalComponent) {
+            return;
+        }
+
+        if (!conflictCustomColumnModalLoadPromise) {
+            conflictCustomColumnModalLoadPromise = import(
+                "../../../components/ConflictCustomColumnModal.svelte"
+            )
+                .then((module) => {
+                    conflictCustomColumnModalComponent = module.default;
+                })
+                .catch((error) => {
+                    console.warn("Failed to load composite custom-column modal", error);
+                })
+                .finally(() => {
+                    conflictCustomColumnModalLoadPromise = null;
+                });
+        }
+
+        await conflictCustomColumnModalLoadPromise;
+    }
+
+    async function ensureConflictCustomColumnAuthoringLoaded(): Promise<void> {
+        if (
+            buildConflictCustomMetricOptions &&
+            upsertConflictCustomColumnState &&
+            deleteConflictCustomColumnState
+        ) {
+            return;
+        }
+
+        if (!conflictCustomColumnAuthoringLoadPromise) {
+            conflictCustomColumnAuthoringLoadPromise = import(
+                "$lib/conflictCustomColumnAuthoring"
+            )
+                .then((module) => {
+                    buildConflictCustomMetricOptions = module.buildConflictCustomMetricOptions;
+                    upsertConflictCustomColumnState = module.upsertConflictCustomColumnState;
+                    deleteConflictCustomColumnState = module.deleteConflictCustomColumnState;
+                    syncConflictCustomMetricOptions();
+                })
+                .catch((error) => {
+                    console.warn("Failed to load composite custom-column authoring helpers", error);
+                })
+                .finally(() => {
+                    conflictCustomColumnAuthoringLoadPromise = null;
+                });
+        }
+
+        await conflictCustomColumnAuthoringLoadPromise;
+    }
+
+    async function ensureConflictCustomColumnEditingLoaded(): Promise<void> {
+        await Promise.all([
+            ensureConflictCustomColumnModalLoaded(),
+            ensureConflictCustomColumnAuthoringLoaded(),
+        ]);
+    }
+
+    function openConflictCustomColumnModal(): void {
+        void ensureConflictCustomColumnEditingLoaded().then(() => {
+            if (
+                !conflictCustomColumnModalComponent ||
+                !buildConflictCustomMetricOptions ||
+                !upsertConflictCustomColumnState ||
+                !deleteConflictCustomColumnState
+            ) {
+                return;
+            }
+            showConflictCustomColumnModal = true;
+        });
+    }
+
+    function closeConflictCustomColumnModal(): void {
+        showConflictCustomColumnModal = false;
+    }
+
+    async function handleConflictCustomColumnSave(
+        event: CustomEvent<{
+            previousId: string | null;
+            config: ConflictCustomColumnConfig;
+        }>,
+    ): Promise<void> {
+        if (!upsertConflictCustomColumnState) {
+            return;
+        }
+
+        const nextState = upsertConflictCustomColumnState(
+            {
+                layout: layoutState.layout,
+                columns: layoutState.columns,
+                customColumns: layoutState.customColumns,
+            },
+            {
+                previousId: event.detail.previousId,
+                config: event.detail.config,
+                validMetricKeys: customMetricKeys,
+            },
+        );
+        if (!nextState) {
+            return;
+        }
+
+        layoutState.columns = nextState.columns;
+        layoutState.customColumns = nextState.customColumns;
+        selectedLayoutPresetKey = detectConflictTableLayoutPresetKey(layoutState);
+        resetCompositeGridState();
+        syncQueryAndStorage(true);
+    }
+
+    async function handleConflictCustomColumnDelete(
+        event: CustomEvent<{ id: string }>,
+    ): Promise<void> {
+        if (!deleteConflictCustomColumnState) {
+            return;
+        }
+
+        const nextState = deleteConflictCustomColumnState(
+            {
+                layout: layoutState.layout,
+                columns: layoutState.columns,
+                customColumns: layoutState.customColumns,
+            },
+            event.detail.id,
+        );
+        if (!nextState) {
+            return;
+        }
+
+        layoutState.columns = nextState.columns;
+        layoutState.customColumns = nextState.customColumns;
+        selectedLayoutPresetKey = detectConflictTableLayoutPresetKey(layoutState);
+        resetCompositeGridState();
         syncQueryAndStorage(true);
     }
 
@@ -440,6 +622,12 @@
         syncQueryAndStorage(true);
     }
 
+    function handleCompositeGridReady(
+        event: CustomEvent<{ bootstrap: GridBootstrapResult }>,
+    ): void {
+        syncMetricOptions(event.detail.bootstrap.columns);
+    }
+
     onMount(() => {
         applySavedQueryParamsIfMissing(
             ["aid", "layout", "sort", "order", "columns", "cc", "grid"],
@@ -584,10 +772,9 @@
                 {/if}
             </div>
         {:else if compositeGridProvider}
-            <ConflictRouteTabs
+            <ConflictTableShell
                 conflictId={null}
-                active={layoutTabFromIndex(layoutState.layout)}
-                mode="layout-picker"
+                activeTab={layoutTabFromIndex(layoutState.layout)}
                 routeKind="composite"
                 compositeIds={data.conflictIds}
                 {selectedAllianceId}
@@ -595,92 +782,85 @@
                 preservedQuery={preservedLayoutQuery}
                 currentLayout={layoutState.layout}
                 onLayoutSelect={handleLayoutSelect}
-            />
-
-            <ul
-                class="layout-picker-bar ux-floating-controls nav nav-pills m-0 p-2 ux-surface mb-3 d-flex flex-wrap gap-1"
+                layoutPresetKeys={layoutPresetKeys}
+                {selectedLayoutPresetKey}
+                onLayoutPresetSelect={applyLayoutPresetKey}
+                columnPresetManagerComponent={ColumnPresetManager}
+                currentColumns={layoutState.columns}
+                currentCustomColumns={layoutState.customColumns}
+                currentSort={layoutState.sort}
+                currentOrder={layoutState.order}
+                currentKpis={[]}
+                currentKpiConfig={null}
+                columnPresetStorageKey={currentCompositeStorageKey()}
+                onColumnPresetLoad={handleColumnPresetLoad}
+                onReset={resetCompositeView}
+                onSharePrepare={prepareShareLink}
+                resetDirty={isResetDirty()}
+                gridComponent={DataGrid}
+                provider={compositeGridProvider}
+                initialState={compositeGridInitialState}
+                gridResetKey={`${data.signature}:${layoutState.layout}:${compositeGridResetVersion}`}
+                exportBaseFileName={`composite-${data.signature}`}
+                exportDatasetKey="composite"
+                exportDatasetLabel="Composite conflict"
+                exportButtonLabel="Export"
+                columnFooterActionLabel="Conditional columns"
+                columnFooterActionButtonClass="btn ux-btn ux-btn-danger btn-sm fw-bold"
+                emptyMessage="No rows match the current composite layout."
+                loadingMessage="Loading composite conflict table..."
+                caption="Composite conflict grid"
+                onGridReady={handleCompositeGridReady}
+                onGridColumnAction={openConflictCustomColumnModal}
+                onGridStateChange={handleCompositeGridStateChange}
             >
-                <li class="d-flex align-items-center gap-2 me-1 flex-wrap">
-                    <span>Layout Picker:</span>
-                    <div class="d-flex flex-wrap gap-1">
-                        {#each layoutPresetKeys as key}
-                            <button
-                                class="btn btn-sm ux-layout-preset-button"
-                                class:is-active={selectedLayoutPresetKey === key}
-                                on:click={() => applyLayoutPresetKey(key)}>{key}</button
-                            >
-                        {/each}
+                <svelte:fragment slot="beforeGrid">
+                    {#if mergeWarnings.length > 0}
+                        <div class="alert alert-warning py-2 mt-2">
+                            <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+                                <div class="fw-bold mb-0">Merge warnings detected.</div>
+                                <button class="btn btn-warning btn-sm fw-bold" type="button" on:click={openWarningsModal}>
+                                    {mergeWarnings.length} warning{mergeWarnings.length === 1 ? "" : "s"}
+                                </button>
+                            </div>
+                        </div>
+                    {/if}
+
+                    <div class="alert alert-info py-2 mt-2">
+                        Composite graph tabs are disabled until merged graph data is available.
                     </div>
-                </li>
 
-                <li>
-                    <ColumnPresetManager
-                        currentColumns={layoutState.columns}
-                        currentCustomColumns={layoutState.customColumns}
-                        currentSort={layoutState.sort}
-                        currentOrder={layoutState.order}
-                        currentKpis={[]}
-                        currentKpiConfig={null}
-                        storageKey={currentCompositeStorageKey()}
-                        on:load={(event) => handleColumnPresetLoad(event.detail.preset)}
-                    />
-                </li>
+                    {#if mergeDiagnostics && !mergeDiagnostics.aavaCapable}
+                        <div class="alert alert-warning py-2 mt-2">
+                            AA vs AA is disabled: {mergeDiagnostics.aavaIncompatibilities.join(" ")}
+                        </div>
+                    {/if}
 
-                <li class="ms-auto d-flex flex-wrap gap-1 justify-content-end">
-                    <ShareResetBar
-                        onReset={resetCompositeView}
-                        onSharePrepare={prepareShareLink}
-                        resetDirty={isResetDirty()}
-                    />
-                </li>
-            </ul>
+                    {#if mergeDiagnostics}
+                        <div class="ux-surface p-2 mb-2">
+                            <div class="fw-bold">Composite summary</div>
+                            <div class="ux-muted">
+                                Friendly alliance: {mergeDiagnostics.selectedAllianceName} ({mergeDiagnostics.selectedAllianceId})
+                            </div>
+                            <div class="ux-muted">
+                                Included conflicts: {mergeDiagnostics.mergedConflictIds.join(", ")}
+                            </div>
+                        </div>
+                    {/if}
+                </svelte:fragment>
+            </ConflictTableShell>
 
-            {#if mergeWarnings.length > 0}
-                <div class="alert alert-warning py-2 mt-2">
-                    <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
-                        <div class="fw-bold mb-0">Merge warnings detected.</div>
-                        <button class="btn btn-warning btn-sm fw-bold" type="button" on:click={openWarningsModal}>
-                            {mergeWarnings.length} warning{mergeWarnings.length === 1 ? "" : "s"}
-                        </button>
-                    </div>
-                </div>
-            {/if}
-
-            <div class="alert alert-info py-2 mt-2">
-                Composite graph tabs are disabled until merged graph data is available.
-            </div>
-
-            {#if mergeDiagnostics && !mergeDiagnostics.aavaCapable}
-                <div class="alert alert-warning py-2 mt-2">
-                    AA vs AA is disabled: {mergeDiagnostics.aavaIncompatibilities.join(" ")}
-                </div>
-            {/if}
-
-            {#if mergeDiagnostics}
-                <div class="ux-surface p-2 mb-2">
-                    <div class="fw-bold">Composite summary</div>
-                    <div class="ux-muted">
-                        Friendly alliance: {mergeDiagnostics.selectedAllianceName} ({mergeDiagnostics.selectedAllianceId})
-                    </div>
-                    <div class="ux-muted">
-                        Included conflicts: {mergeDiagnostics.mergedConflictIds.join(", ")}
-                    </div>
-                </div>
-            {/if}
-
-            {#if compositeGridProvider && compositeGridInitialState}
-                <DataGrid
-                    provider={compositeGridProvider}
-                    initialState={compositeGridInitialState}
-                    resetKey={`${data.signature}:${layoutState.layout}:${compositeGridResetVersion}`}
-                    exportBaseFileName={`composite-${data.signature}`}
-                    exportDatasetKey="composite"
-                    exportDatasetLabel="Composite conflict"
-                    exportButtonLabel="Export"
-                    emptyMessage="No rows match the current composite layout."
-                    loadingMessage="Loading composite conflict table..."
-                    caption="Composite conflict grid"
-                    on:stateChange={handleCompositeGridStateChange}
+            {#if conflictCustomColumnModalComponent}
+                <svelte:component
+                    this={conflictCustomColumnModalComponent}
+                    open={showConflictCustomColumnModal}
+                    layout={layoutState.layout}
+                    existingColumns={layoutState.customColumns}
+                    metricOptions={customMetricOptions}
+                    validMetricKeys={customMetricKeys}
+                    on:close={closeConflictCustomColumnModal}
+                    on:save={handleConflictCustomColumnSave}
+                    on:delete={handleConflictCustomColumnDelete}
                 />
             {/if}
         {/if}
