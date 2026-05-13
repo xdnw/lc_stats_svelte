@@ -1,14 +1,14 @@
 import { formatAllianceName } from "./formatting";
 import type { Conflict } from "./types";
 
-export type AavaSelectionSnapshot = {
+export type ScopedAllianceSelectionSnapshot = {
     header: string;
     primaryIds: number[];
     vsIds: number[];
     primaryCoalitionIndex?: 0 | 1;
 };
 
-export type AavaSelectionRow = {
+export type ScopedAllianceSelectionRow = {
     alliance: [string, number];
     primary_to_row: number;
     row_to_primary: number;
@@ -19,7 +19,7 @@ export type AavaSelectionRow = {
     abs_net: number;
 };
 
-export type AavaSelectionSource = {
+export type ScopedAllianceSelectionSource = {
     headers: string[];
     matrices: number[][][];
     headerIndexByName: Map<string, number>;
@@ -27,9 +27,9 @@ export type AavaSelectionSource = {
     allianceByMatrixIndex: Array<{ id: number; name: string }>;
 };
 
-const aavaIndexCache = new WeakMap<Conflict, AavaSelectionSource>();
+const scopedAllianceIndexCache = new WeakMap<Conflict, ScopedAllianceSelectionSource>();
 
-function sanitizeAavaMatrices(matrices: number[][][]): number[][][] {
+function sanitizeScopedAllianceMatrices(matrices: number[][][]): number[][][] {
     let sanitizedMatrices: number[][][] | null = null;
 
     function ensureSanitizedRow(headerIndex: number, rowIndex: number): number[] {
@@ -85,7 +85,9 @@ function collectMatrixIndices(
     return indices;
 }
 
-export function createAavaSelectionSource(data: Conflict): AavaSelectionSource {
+export function createScopedAllianceSelectionSource(
+    data: Conflict,
+): ScopedAllianceSelectionSource {
     const c1Ids = data.coalitions[0].alliance_ids;
     const c2Ids = data.coalitions[1].alliance_ids;
     const coalitionAllianceIds: [number[], number[]] = [
@@ -129,7 +131,7 @@ export function createAavaSelectionSource(data: Conflict): AavaSelectionSource {
         });
     });
 
-    const matrices = sanitizeAavaMatrices(data.war_web.data as number[][][]);
+    const matrices = sanitizeScopedAllianceMatrices(data.war_web.data as number[][][]);
     const headerIndexByName = new Map(
         data.war_web.headers.map((header, index) => [header, index]),
     );
@@ -143,19 +145,21 @@ export function createAavaSelectionSource(data: Conflict): AavaSelectionSource {
     };
 }
 
-export function getAavaSelectionSource(data: Conflict): AavaSelectionSource {
-    const cached = aavaIndexCache.get(data);
+export function getScopedAllianceSelectionSource(
+    data: Conflict,
+): ScopedAllianceSelectionSource {
+    const cached = scopedAllianceIndexCache.get(data);
     if (cached) return cached;
 
-    const next = createAavaSelectionSource(data);
-    aavaIndexCache.set(data, next);
+    const next = createScopedAllianceSelectionSource(data);
+    scopedAllianceIndexCache.set(data, next);
     return next;
 }
 
-export function buildAavaSelectionRowsFromSource(
-    source: AavaSelectionSource,
-    snapshot: AavaSelectionSnapshot,
-): AavaSelectionRow[] {
+export function buildScopedAllianceSelectionRowsFromSource(
+    source: ScopedAllianceSelectionSource,
+    snapshot: ScopedAllianceSelectionSnapshot,
+): ScopedAllianceSelectionRow[] {
     const {
         headers,
         matrices,
@@ -180,7 +184,7 @@ export function buildAavaSelectionRowsFromSource(
     );
     const pRows = pIndices.map((pIndex) => matrix[pIndex]);
 
-    const rows: AavaSelectionRow[] = [];
+    const rows: ScopedAllianceSelectionRow[] = [];
     let sumPrimaryToRow = 0;
     let sumRowToPrimary = 0;
 

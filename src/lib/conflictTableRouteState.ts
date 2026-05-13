@@ -223,13 +223,6 @@ export function normalizeConflictTableScopeState(
     };
 }
 
-export function getConflictTableStatsMode(
-    layoutState: ConflictTableLayoutState,
-    scopeCoalitions?: ConflictTableScopeCoalition[] | null,
-): ConflictTableLayoutState["statsMode"] {
-    return normalizeConflictTableScopeState(layoutState, scopeCoalitions).statsMode;
-}
-
 export function applyConflictTableAllianceScopeSelection(options: {
     layoutState: ConflictTableLayoutState;
     coalitionIndex: 0 | 1;
@@ -244,14 +237,15 @@ export function applyConflictTableAllianceScopeSelection(options: {
 
     return sanitizeConflictTableScopedCustomColumns(
         normalizeConflictTableScopeState(
-        {
-            ...options.layoutState,
-            statsMode: "scoped",
-            scopeEntity: "alliance",
-            scopedIdsByCoalition: nextScopedIdsByCoalition,
-        },
-        options.scopeCoalitions,
-    ));
+            {
+                ...options.layoutState,
+                statsMode: "scoped",
+                scopeEntity: "alliance",
+                scopedIdsByCoalition: nextScopedIdsByCoalition,
+            },
+            options.scopeCoalitions,
+        ),
+    );
 }
 
 export function buildConflictTableGridInitialState(options: {

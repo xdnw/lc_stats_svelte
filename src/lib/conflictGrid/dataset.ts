@@ -1,7 +1,7 @@
 import {
-    getAavaSelectionSource,
-    type AavaSelectionSource,
-} from "../aavaSelection";
+    getScopedAllianceSelectionSource,
+    type ScopedAllianceSelectionSource,
+} from "../scopedAllianceSelection";
 import {
     getOrderedColumns,
     getVisibleColumns,
@@ -314,7 +314,7 @@ export function createConflictGridDataset(options: {
         string,
         ConflictCustomMembershipIndexes
     >();
-    let scopedAllianceSource: AavaSelectionSource | null = null;
+    let scopedAllianceSource: ScopedAllianceSelectionSource | null = null;
     let scopedAllianceHeaderSet: Set<string> | null = null;
     const scopedAllianceRowsCache = new Map<string, ScopedAllianceRows>();
 
@@ -374,11 +374,11 @@ export function createConflictGridDataset(options: {
         };
     }
 
-    function getScopedAllianceSource(): AavaSelectionSource {
+    function getScopedAllianceSource(): ScopedAllianceSelectionSource {
         if (scopedAllianceSource) {
             return scopedAllianceSource;
         }
-        scopedAllianceSource = getAavaSelectionSource(data);
+        scopedAllianceSource = getScopedAllianceSelectionSource(data);
         return scopedAllianceSource;
     }
 
@@ -1079,7 +1079,7 @@ export function createConflictGridDataset(options: {
     }
 
     function resolveScopedAllianceIds(
-        source: AavaSelectionSource,
+        source: ScopedAllianceSelectionSource,
         coalitionIndex: 0 | 1,
         requestedAllianceIds: number[],
     ): number[] {

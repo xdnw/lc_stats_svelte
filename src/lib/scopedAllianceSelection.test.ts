@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-    buildAavaSelectionRowsFromSource,
-    createAavaSelectionSource,
-} from "./aavaSelection";
+    buildScopedAllianceSelectionRowsFromSource,
+    createScopedAllianceSelectionSource,
+} from "./scopedAllianceSelection";
 import type { Conflict } from "./types";
 
 function createConflict(): Conflict {
@@ -40,7 +40,7 @@ function createConflict(): Conflict {
     } as unknown as Conflict;
 }
 
-describe("aavaSelection source path", () => {
+describe("scopedAllianceSelection source path", () => {
     it("builds the expected rows from the source projection", () => {
         const conflict = createConflict();
         const snapshot = {
@@ -50,8 +50,8 @@ describe("aavaSelection source path", () => {
             primaryCoalitionIndex: 0 as const,
         };
 
-        const sourceRows = buildAavaSelectionRowsFromSource(
-            createAavaSelectionSource(conflict),
+        const sourceRows = buildScopedAllianceSelectionRowsFromSource(
+            createScopedAllianceSelectionSource(conflict),
             snapshot,
         );
 
@@ -85,8 +85,8 @@ describe("aavaSelection source path", () => {
         matrices[0][0][2] = Number.NaN;
         matrices[0][2][0] = Number.POSITIVE_INFINITY;
 
-        const source = createAavaSelectionSource(conflict);
-        const rows = buildAavaSelectionRowsFromSource(source, {
+        const source = createScopedAllianceSelectionSource(conflict);
+        const rows = buildScopedAllianceSelectionRowsFromSource(source, {
             header: "wars",
             primaryIds: [101],
             vsIds: [201],
@@ -101,7 +101,7 @@ describe("aavaSelection source path", () => {
 
     it("reuses clean matrix payloads without copying them", () => {
         const conflict = createConflict();
-        const source = createAavaSelectionSource(conflict);
+        const source = createScopedAllianceSelectionSource(conflict);
 
         expect(source.matrices).toBe(conflict.war_web.data);
     });

@@ -7,7 +7,6 @@ import {
     applyConflictTableGridStateChange,
     buildConflictTableViewConfig,
     getConflictTableCustomColumnCapabilities,
-    getConflictTableStatsMode,
 } from "./conflictTableRouteState";
 import { createDefaultConflictTableLayoutState } from "./conflictTablePresets";
 
@@ -60,10 +59,6 @@ describe("conflictTableRouteState", () => {
             ],
         });
 
-        expect(getConflictTableStatsMode(nextState, [
-            { alliance_ids: [101, 102] },
-            { alliance_ids: [201] },
-        ])).toBe("full");
         expect(
             buildConflictTableViewConfig({
                 layoutState: nextState,

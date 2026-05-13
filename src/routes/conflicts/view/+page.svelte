@@ -101,7 +101,6 @@
         applyConflictTableLayoutSelection,
         buildConflictTableGridInitialState,
         buildConflictTableViewConfig,
-        getConflictTableStatsMode,
         getConflictTableActiveCustomColumnIds,
         getConflictTableCustomColumnCapabilities,
         getConflictTableCustomColumnsForGrid,
@@ -1402,7 +1401,6 @@
                 capabilities={compositeTabCapabilities}
                 preservedQuery={preservedLayoutQuery}
                 currentLayout={layoutState.layout}
-                statsMode={getConflictTableStatsMode(layoutState, allianceScopeCoalitions)}
                 enableScopedAllianceMode={true}
                 {allianceScopeCoalitions}
                 scopedAllianceIdsByCoalition={layoutState.scopedIdsByCoalition}

@@ -2,7 +2,6 @@
     import { onDestroy, tick } from "svelte";
     import type { ColumnPreset } from "$lib/columnPresets";
     import type { ConflictTab, ConflictTabCapabilities, ConflictRouteKind } from "$lib/conflictTabs";
-    import type { ConflictGridStatsMode } from "$lib/conflictGrid/protocol";
     import type { ConflictReturnQuery } from "$lib/conflictReturnQuery";
     import GridLoadingShell from "$lib/grid/GridLoadingShell.svelte";
     import type {
@@ -43,7 +42,6 @@
     };
 
     export let compactControls = false;
-    export let statsMode: ConflictGridStatsMode = "full";
     export let enableScopedAllianceMode = false;
     export let allianceScopeCoalitions: AllianceScopeCoalition[] = [];
     export let scopedAllianceIdsByCoalition: [number[], number[]] = [[], []];
@@ -196,6 +194,22 @@
         onScopedAllianceIdsChange?.(coalitionIndex, event.detail.ids);
     }
 
+    function isScopedAllianceSelectionActive(): boolean {
+        for (let coalitionIndex = 0; coalitionIndex < 2; coalitionIndex += 1) {
+            const selectedIds = scopedAllianceIdsByCoalition[coalitionIndex as 0 | 1] ?? [];
+            if (selectedIds.length === 0) {
+                continue;
+            }
+
+            const availableIds = allianceScopeCoalitions[coalitionIndex]?.alliance_ids ?? [];
+            if (availableIds.length === 0 || selectedIds.length < availableIds.length) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     $: if (enablePresetOverflowMenu && layoutPresetViewportEl && layoutPresetButtonsEl) {
         void tick().then(() => {
             connectLayoutPresetObserver();
@@ -314,7 +328,7 @@
             <div class="fw-bold">Alliance matchup scope</div>
         </div>
 
-        {#if statsMode === "scoped"}
+        {#if isScopedAllianceSelectionActive()}
             <p class="ux-muted mb-2">{scopedModeDescription}</p>
         {:else}
             <p class="ux-muted mb-2">{fullModeDescription}</p>

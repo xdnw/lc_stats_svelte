@@ -73,7 +73,6 @@
         buildConflictTableGridInitialState,
         buildConflictTableViewConfig,
         getConflictTableCustomColumnCapabilities,
-        getConflictTableStatsMode,
         parseConflictTableRouteState,
     } from "$lib/conflictTableRouteState";
     import { layoutTabFromIndex } from "$lib/conflictTabs";
@@ -1777,7 +1776,6 @@
         activeTab={layoutTabFromIndex(_layoutData.layout)}
         routeKind="single"
         currentLayout={_layoutData.layout}
-        statsMode={getConflictTableStatsMode(_layoutData, allianceScopeCoalitions)}
         enableScopedAllianceMode={true}
         {allianceScopeCoalitions}
         scopedAllianceIdsByCoalition={_layoutData.scopedIdsByCoalition}
