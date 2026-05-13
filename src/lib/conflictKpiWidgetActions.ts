@@ -111,7 +111,6 @@ export function createConflictKpiWidgetActions(
                 metric: draft.metric,
                 scope: draft.scope,
                 aggregation: draft.aggregation,
-                source: "conflict",
                 normalizeBy: draft.normalizeBy || null,
                 snapshot:
                     draft.scope === "selection"

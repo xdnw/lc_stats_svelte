@@ -1,4 +1,4 @@
-import type { AavaScopeSnapshot, ScopeSnapshot } from "./kpi";
+import type { ScopeSnapshot } from "./kpi";
 
 function sanitizeNumericIds(values: unknown): number[] {
     if (!Array.isArray(values)) return [];
@@ -17,21 +17,6 @@ export function sanitizeScopeSnapshot(snapshot: unknown): ScopeSnapshot | undefi
         typeof value.label === "string" ? value.label : "Selection snapshot";
 
     return { allianceIds, nationIds, label };
-}
-
-export function sanitizeAavaSnapshot(
-    snapshot: unknown,
-): AavaScopeSnapshot | undefined {
-    if (!snapshot || typeof snapshot !== "object") return undefined;
-
-    const value = snapshot as Partial<AavaScopeSnapshot>;
-    const primaryCoalitionIndex = value.primaryCoalitionIndex === 1 ? 1 : 0;
-    const header = typeof value.header === "string" ? value.header : "wars";
-    const label = typeof value.label === "string" ? value.label : "AAvA snapshot";
-    const primaryIds = sanitizeNumericIds(value.primaryIds);
-    const vsIds = sanitizeNumericIds(value.vsIds);
-
-    return { primaryCoalitionIndex, header, label, primaryIds, vsIds };
 }
 
 export function buildSelectionSnapshot(

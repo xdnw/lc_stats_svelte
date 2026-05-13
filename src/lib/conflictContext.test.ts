@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
     getOrLoadCompositeContext: vi.fn(),
     makeCompositeContextCacheKey: vi.fn(),
     mergeCompositeConflict: vi.fn(),
-    deriveAavaCapability: vi.fn(),
     decompressBson: vi.fn(),
     getConflictDataUrl: vi.fn(),
     startPerfSpan: vi.fn(),
@@ -24,10 +23,6 @@ vi.mock("./compositeContextCache", () => ({
 
 vi.mock("./compositeMerge", () => ({
     mergeCompositeConflict: mocks.mergeCompositeConflict,
-}));
-
-vi.mock("./aava", () => ({
-    deriveAavaCapability: mocks.deriveAavaCapability,
 }));
 
 vi.mock("./binary", () => ({
@@ -78,8 +73,7 @@ const MERGE_DIAGNOSTICS = {
     headerReconciliationWarnings: [],
     warWebReconciliationWarnings: [],
     sideOverlapAllianceIds: [],
-    aavaCapable: true,
-    aavaIncompatibilities: [],
+    warWebIncompatibilities: [],
 };
 
 const WORKER_RESULT = {
@@ -91,8 +85,6 @@ const WORKER_RESULT = {
     selectedAllianceId: CONTEXT.selectedAllianceId,
     diagnostics: MERGE_DIAGNOSTICS,
     warnings: ["warning"],
-    aavaCapable: true,
-    aavaIncompatibilities: [],
 };
 
 function createConflict(id: string): Conflict {
@@ -113,10 +105,6 @@ describe("loadConflictContext", () => {
         mocks.mergeCompositeConflict.mockReturnValue({
             conflict: MERGED_CONFLICT,
             diagnostics: MERGE_DIAGNOSTICS,
-        });
-        mocks.deriveAavaCapability.mockReturnValue({
-            capable: true,
-            reasons: [],
         });
         mocks.getConflictDataUrl.mockImplementation(
             (id: string, version: string | number) => `https://example.test/${id}?v=${String(version)}`,
@@ -157,7 +145,7 @@ describe("loadConflictContext", () => {
             CONTEXT.selectedAllianceId,
         );
         expect(resolved.conflict).toBe(MERGED_CONFLICT);
-        expect(resolved.aavaCapable).toBe(true);
+        expect(resolved.warnings).toEqual(["warning"]);
     });
 
     it("falls back to local load and merge on worker transport failure", async () => {

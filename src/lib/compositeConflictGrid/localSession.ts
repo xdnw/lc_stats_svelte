@@ -213,7 +213,7 @@ export function createLocalCompositeConflictGridSession(options: {
                         diagnostics: merged.diagnostics,
                         warnings: [
                             ...merged.diagnostics.warnings,
-                            ...merged.diagnostics.aavaIncompatibilities,
+                            ...merged.diagnostics.warWebIncompatibilities,
                         ],
                         resolvedConflictIds: loadedResult.loaded.map((entry) => entry.id),
                         failedConflictIds: [...loadedResult.failedConflictIds],

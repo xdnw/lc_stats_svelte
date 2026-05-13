@@ -1918,9 +1918,7 @@ export function createConflictGridDataset(options: {
             metric: card.metric,
             scope: card.scope,
             limit: card.limit,
-            source: card.source,
             snapshot: card.snapshot ?? null,
-            aavaSnapshot: card.aavaSnapshot ?? null,
             view: getConflictGridViewHash(viewConfig),
         });
     }
@@ -1936,9 +1934,7 @@ export function createConflictGridDataset(options: {
             scope: card.scope,
             aggregation: card.aggregation,
             normalizeBy: card.normalizeBy ?? null,
-            source: card.source,
             snapshot: card.snapshot ?? null,
-            aavaSnapshot: card.aavaSnapshot ?? null,
             view: getConflictGridViewHash(viewConfig),
         });
     }

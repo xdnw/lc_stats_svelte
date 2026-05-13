@@ -249,8 +249,8 @@ describe("prefetchArtifacts", () => {
 
         expect(prefetchArtifacts.warmConflictPayload("123", {
             priority: "high",
-            reason: "route-aava-entry-payload",
-            routeTarget: "/aava",
+            reason: "route-conflict-entry-payload",
+            routeTarget: "/conflict",
             intentStrength: "load",
             crossRoute: false,
         })).toBe(true);
@@ -267,8 +267,8 @@ describe("prefetchArtifacts", () => {
 
         expect(queueArtifactPrefetch).toHaveBeenNthCalledWith(1, expect.objectContaining({
             artifactKind: "payload",
-            routeTarget: "/aava",
-            reason: "route-aava-entry-payload",
+            routeTarget: "/conflict",
+            reason: "route-conflict-entry-payload",
             priority: "high",
             intentStrength: "load",
             crossRoute: false,

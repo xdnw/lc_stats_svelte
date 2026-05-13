@@ -505,7 +505,6 @@ describe("conflictGrid dataset", () => {
             metric: "net:damage",
             scope: "all",
             limit: 2,
-            source: "conflict",
         };
         const rankingRows = dataset.getRankingRows(rankingCard);
         expect(rankingRows[0]).toMatchObject({
@@ -522,7 +521,6 @@ describe("conflictGrid dataset", () => {
             metric: "dealt:damage",
             scope: "coalition1",
             aggregation: "sum",
-            source: "conflict",
         };
         expect(dataset.getMetricCardValue(metricCard)).toBe(60);
 
@@ -546,7 +544,7 @@ describe("conflictGrid dataset", () => {
 
     it("builds scoped alliance-table links for alliance and nation layouts when route context is available", () => {
         const singleDataset = createConflictGridDataset({
-            datasetKey: "conflict-grid:test:v-aava-single",
+            datasetKey: "conflict-grid:test:v-scoped-single",
             conflictId: "test",
             data: createConflictFixture(),
             tableRouteContext: {
@@ -591,7 +589,7 @@ describe("conflictGrid dataset", () => {
         });
 
         const compositeDataset = createConflictGridDataset({
-            datasetKey: "conflict-grid:test:v-aava-composite",
+            datasetKey: "conflict-grid:test:v-scoped-composite",
             conflictId: "merged-signature",
             data: createConflictFixture(),
             tableRouteContext: {
@@ -1402,7 +1400,6 @@ describe("conflictGrid dataset", () => {
             metric: "off:attacks",
             scope: "all",
             limit: 5,
-            source: "conflict",
         };
         expect(dataset.getRankingRows(rankingCard, scopedView)).toEqual([
             {
@@ -1426,7 +1423,6 @@ describe("conflictGrid dataset", () => {
             metric: "off:attacks",
             scope: "all",
             aggregation: "sum",
-            source: "conflict",
         };
         expect(dataset.getMetricCardValue(metricCard, scopedView)).toBe(6);
 
@@ -1437,7 +1433,6 @@ describe("conflictGrid dataset", () => {
             metric: "dealt:damage",
             scope: "all",
             aggregation: "sum",
-            source: "conflict",
         };
         expect(dataset.getMetricCardValue(damageMetricCard, scopedView)).toBe(600);
 
@@ -1448,7 +1443,6 @@ describe("conflictGrid dataset", () => {
             metric: "off:wars won",
             scope: "all",
             aggregation: "sum",
-            source: "conflict",
         };
         expect(dataset.getMetricCardValue(outcomeMetricCard, scopedView)).toBe(9);
     });

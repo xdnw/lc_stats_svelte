@@ -15,8 +15,6 @@ export type CompositeContextWorkerResult = {
     selectedAllianceId: number;
     diagnostics: CompositeMergeDiagnostics;
     warnings: string[];
-    aavaCapable: boolean;
-    aavaIncompatibilities: string[];
 };
 
 type FetchAndMergeRequest = {
@@ -74,8 +72,6 @@ function resolveCompositeContext(
         selectedAllianceId,
         diagnostics: merged.diagnostics,
         warnings: [...merged.diagnostics.warnings],
-        aavaCapable: merged.diagnostics.aavaCapable,
-        aavaIncompatibilities: [...merged.diagnostics.aavaIncompatibilities],
     };
 }
 

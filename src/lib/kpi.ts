@@ -1,11 +1,9 @@
 import {
-    sanitizeAavaSnapshot,
     sanitizeScopeSnapshot,
 } from "./kpiSnapshot";
 
 export type WidgetScope = "all" | "coalition1" | "coalition2" | "selection";
 export type WidgetEntity = "alliance" | "nation";
-export type WidgetSource = "conflict" | "aava";
 
 export type PresetCardKey =
     | "duration"
@@ -22,14 +20,6 @@ export type ScopeSnapshot = {
     label: string;
 };
 
-export type AavaScopeSnapshot = {
-    header: string;
-    primaryCoalitionIndex: 0 | 1;
-    primaryIds: number[];
-    vsIds: number[];
-    label: string;
-};
-
 export type RankingCard = {
     id: string;
     kind: "ranking";
@@ -37,9 +27,7 @@ export type RankingCard = {
     metric: string;
     scope: WidgetScope;
     limit: number;
-    source?: WidgetSource;
     snapshot?: ScopeSnapshot;
-    aavaSnapshot?: AavaScopeSnapshot;
 };
 
 export type MetricCard = {
@@ -49,10 +37,8 @@ export type MetricCard = {
     metric: string;
     scope: WidgetScope;
     aggregation: "sum" | "avg";
-    source?: WidgetSource;
     normalizeBy?: string | null;
     snapshot?: ScopeSnapshot;
-    aavaSnapshot?: AavaScopeSnapshot;
 };
 
 export type PresetCard = {
@@ -73,12 +59,6 @@ type CompactScopeSnapshot = {
     n?: number[];
 };
 
-type CompactAavaSnapshot = {
-    h?: string;
-    p?: number[];
-    v?: number[];
-};
-
 type CompactPresetWidget = {
     k: "p";
     p: PresetCardKey;
@@ -90,9 +70,7 @@ type CompactRankingWidget = {
     m: string;
     s?: "c1" | "c2" | "sel";
     l?: number;
-    z?: "a";
     ss?: CompactScopeSnapshot;
-    as?: CompactAavaSnapshot;
 };
 
 type CompactMetricWidget = {
@@ -102,9 +80,7 @@ type CompactMetricWidget = {
     s?: "c1" | "c2" | "sel";
     g?: "a";
     n?: string;
-    z?: "a";
     ss?: CompactScopeSnapshot;
-    as?: CompactAavaSnapshot;
 };
 
 type CompactKpiWidget =
@@ -236,7 +212,7 @@ export function isWidgetScope(scope: unknown): scope is WidgetScope {
     );
 }
 
-export { sanitizeAavaSnapshot, sanitizeScopeSnapshot };
+export { sanitizeScopeSnapshot };
 
 export function sanitizeKpiWidget(
     item: unknown,
@@ -259,7 +235,6 @@ export function sanitizeKpiWidget(
         if (!(value.entity === "alliance" || value.entity === "nation")) return null;
         if (!isWidgetScope(value.scope)) return null;
         if (typeof value.metric !== "string") return null;
-        if (value.source === "aava") return null;
 
         const snapshot = sanitizeScopeSnapshot(value.snapshot);
 
@@ -270,7 +245,6 @@ export function sanitizeKpiWidget(
             metric: value.metric,
             scope: value.scope,
             limit: Math.max(1, Number(value.limit) || 10),
-            source: "conflict",
             snapshot,
         };
     }
@@ -282,7 +256,6 @@ export function sanitizeKpiWidget(
             return null;
         }
         if (typeof value.metric !== "string") return null;
-        if (value.source === "aava") return null;
 
         const snapshot = sanitizeScopeSnapshot(value.snapshot);
 
@@ -293,7 +266,6 @@ export function sanitizeKpiWidget(
             metric: value.metric,
             scope: value.scope,
             aggregation: value.aggregation,
-            source: "conflict",
             normalizeBy:
                 typeof value.normalizeBy === "string" ? value.normalizeBy : null,
             snapshot,
@@ -350,34 +322,6 @@ function expandScopeSnapshot(snapshot?: CompactScopeSnapshot): ScopeSnapshot | u
     };
 }
 
-function compactAavaSnapshot(snapshot?: AavaScopeSnapshot): CompactAavaSnapshot | undefined {
-    if (!snapshot) return undefined;
-    const h = snapshot.header && snapshot.header !== "wars" ? snapshot.header : undefined;
-    const p = snapshot.primaryIds?.length ? [...snapshot.primaryIds] : undefined;
-    const v = snapshot.vsIds?.length ? [...snapshot.vsIds] : undefined;
-    if (!h && !p && !v) return undefined;
-    return { h, p, v };
-}
-
-function expandAavaSnapshot(snapshot?: CompactAavaSnapshot): AavaScopeSnapshot | undefined {
-    if (!snapshot) return undefined;
-    return {
-        header: typeof snapshot.h === "string" ? snapshot.h : "wars",
-        primaryCoalitionIndex: 0,
-        primaryIds: Array.isArray(snapshot.p)
-            ? snapshot.p
-                .map((id: unknown) => Number(id))
-                .filter((id: number) => Number.isFinite(id))
-            : [],
-        vsIds: Array.isArray(snapshot.v)
-            ? snapshot.v
-                .map((id: unknown) => Number(id))
-                .filter((id: number) => Number.isFinite(id))
-            : [],
-        label: "AAvA snapshot",
-    };
-}
-
 function compactWidget(widget: ConflictKPIWidget): CompactKpiWidget | null {
     if (widget.kind === "preset") {
         return { k: "p", p: widget.key };
@@ -390,9 +334,7 @@ function compactWidget(widget: ConflictKPIWidget): CompactKpiWidget | null {
             m: widget.metric,
             s: compactScope(widget.scope),
             l: widget.limit !== 10 ? Math.max(1, Number(widget.limit) || 10) : undefined,
-            z: widget.source === "aava" ? "a" : undefined,
             ss: widget.scope === "selection" ? compactScopeSnapshot(widget.snapshot) : undefined,
-            as: widget.source === "aava" ? compactAavaSnapshot(widget.aavaSnapshot) : undefined,
         };
     }
 
@@ -405,9 +347,7 @@ function compactWidget(widget: ConflictKPIWidget): CompactKpiWidget | null {
         n: typeof widget.normalizeBy === "string" && widget.normalizeBy.length > 0
             ? widget.normalizeBy
             : undefined,
-        z: widget.source === "aava" ? "a" : undefined,
         ss: widget.scope === "selection" ? compactScopeSnapshot(widget.snapshot) : undefined,
-        as: widget.source === "aava" ? compactAavaSnapshot(widget.aavaSnapshot) : undefined,
     };
 }
 
@@ -432,9 +372,7 @@ function expandCompactWidget(item: unknown): ConflictKPIWidget | null {
             metric: value.m,
             scope: expandScope(value.s as "c1" | "c2" | "sel" | undefined),
             limit: Number(value.l) || 10,
-            source: value.z === "a" ? "aava" : "conflict",
             snapshot: expandScopeSnapshot(value.ss as CompactScopeSnapshot | undefined),
-            aavaSnapshot: expandAavaSnapshot(value.as as CompactAavaSnapshot | undefined),
         });
     }
 
@@ -448,10 +386,8 @@ function expandCompactWidget(item: unknown): ConflictKPIWidget | null {
             metric: value.m,
             scope: expandScope(value.s as "c1" | "c2" | "sel" | undefined),
             aggregation: value.g === "a" ? "avg" : "sum",
-            source: value.z === "a" ? "aava" : "conflict",
             normalizeBy: typeof value.n === "string" ? value.n : null,
             snapshot: expandScopeSnapshot(value.ss as CompactScopeSnapshot | undefined),
-            aavaSnapshot: expandAavaSnapshot(value.as as CompactAavaSnapshot | undefined),
         });
     }
 

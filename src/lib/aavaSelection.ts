@@ -103,7 +103,7 @@ export function createAavaSelectionSource(data: Conflict): AavaSelectionSource {
             return;
         }
         console.warn(
-            `AAvA index duplicate alliance id ${id} detected in coalition 0; using first occurrence.`,
+            `Scoped alliance index duplicate alliance id ${id} detected in coalition 0; using first occurrence.`,
         );
     });
     coalitionAllianceIds[1].forEach((id, i) => {
@@ -115,7 +115,7 @@ export function createAavaSelectionSource(data: Conflict): AavaSelectionSource {
             return;
         }
         console.warn(
-            `AAvA index duplicate alliance id ${id} detected in coalition 1; using first occurrence.`,
+            `Scoped alliance index duplicate alliance id ${id} detected in coalition 1; using first occurrence.`,
         );
     });
 
@@ -221,14 +221,4 @@ export function buildAavaSelectionRowsFromSource(
     }
 
     return rows;
-}
-
-export function buildAavaSelectionRows(
-    data: Conflict,
-    snapshot: AavaSelectionSnapshot,
-): AavaSelectionRow[] {
-    return buildAavaSelectionRowsFromSource(
-        getAavaSelectionSource(data),
-        snapshot,
-    );
 }

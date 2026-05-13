@@ -2,7 +2,6 @@ import { loadConflictSourceOnMainThread } from "./conflictSourceLoader";
 import { mergeCompositeConflict, type CompositeMergeDiagnostics } from "./compositeMerge";
 import type { Conflict } from "./types";
 import type { ConflictRouteContext } from "./routeBootstrap";
-import { deriveAavaCapability } from "./aava";
 import {
     resolveCompositeContextInWorker,
 } from "./compositeContextWorker";
@@ -22,8 +21,6 @@ export type ResolvedConflictContext = {
     selectedAllianceId: number | null;
     diagnostics: CompositeMergeDiagnostics | null;
     warnings: string[];
-    aavaCapable: boolean;
-    aavaIncompatibilities: string[];
 };
 
 type LoadConflictContextOptions = {
@@ -49,8 +46,6 @@ function resolveSingleConflictContext(
     context: Extract<ConflictRouteContext, { mode: "single" }>,
     conflict: Conflict,
 ): ResolvedConflictContext {
-    const capability = deriveAavaCapability(conflict, null);
-
     return {
         mode: "single",
         conflict,
@@ -60,8 +55,6 @@ function resolveSingleConflictContext(
         selectedAllianceId: null,
         diagnostics: null,
         warnings: [],
-        aavaCapable: capability.capable,
-        aavaIncompatibilities: [],
     };
 }
 
@@ -75,10 +68,6 @@ function resolveCompositeConflictContext(
     });
     const merged = mergeCompositeConflict(loaded, context.selectedAllianceId);
     finishMergeSpan();
-    const capability = deriveAavaCapability(
-        merged.conflict,
-        merged.diagnostics,
-    );
 
     return {
         mode: "composite",
@@ -89,8 +78,6 @@ function resolveCompositeConflictContext(
         selectedAllianceId: context.selectedAllianceId,
         diagnostics: merged.diagnostics,
         warnings: [...merged.diagnostics.warnings],
-        aavaCapable: capability.capable,
-        aavaIncompatibilities: [...capability.reasons],
     };
 }
 

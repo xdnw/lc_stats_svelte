@@ -40,7 +40,7 @@ const ACTION_DEFINITIONS: ConflictTargetFinderActionDefinition[] = [
     },
 ];
 
-// Convention used across the app (aava, tiering, chord pages): coalition 1 = red, coalition 2 = blue.
+// Convention used across the app: coalition 1 = red, coalition 2 = blue.
 const SIDE_TONES = ["red", "blue"] as const;
 const COALITION_PANEL_TONE_CLASS = [
     "ux-coalition-panel--red",

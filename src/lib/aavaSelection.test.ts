@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-    buildAavaSelectionRows,
     buildAavaSelectionRowsFromSource,
     createAavaSelectionSource,
 } from "./aavaSelection";
@@ -42,7 +41,7 @@ function createConflict(): Conflict {
 }
 
 describe("aavaSelection source path", () => {
-    it("builds the same rows from a serialized source as from the conflict object", () => {
+    it("builds the expected rows from the source projection", () => {
         const conflict = createConflict();
         const snapshot = {
             header: "wars",
@@ -51,13 +50,11 @@ describe("aavaSelection source path", () => {
             primaryCoalitionIndex: 0 as const,
         };
 
-        const directRows = buildAavaSelectionRows(conflict, snapshot);
         const sourceRows = buildAavaSelectionRowsFromSource(
             createAavaSelectionSource(conflict),
             snapshot,
         );
 
-        expect(sourceRows).toEqual(directRows);
         expect(sourceRows).toEqual([
             {
                 alliance: ["Beta One", 201],

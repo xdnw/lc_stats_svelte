@@ -14,8 +14,7 @@ export type CompositeMergeDiagnostics = {
     headerReconciliationWarnings: string[];
     warWebReconciliationWarnings: string[];
     sideOverlapAllianceIds: number[];
-    aavaCapable: boolean;
-    aavaIncompatibilities: string[];
+    warWebIncompatibilities: string[];
 };
 
 export type CompositeMergeResult = {
@@ -68,7 +67,6 @@ type MergedWarWebResult = {
     warnings: string[];
     incompatibilities: string[];
     sideOverlapAllianceIds: number[];
-    aavaCapable: boolean;
 };
 
 function cloneMetricArray(values: unknown, expectedLength: number, context: string[]): number[] {
@@ -402,7 +400,7 @@ function mergeWarWeb(
 
     if (headers.headers.length === 0) {
         incompatibilities.push(
-            "No merged war-web headers are available for AAvA/chord rendering.",
+            "No merged war-web headers are available for scoped Alliance or chord rendering.",
         );
         return {
             headers: [],
@@ -410,7 +408,6 @@ function mergeWarWeb(
             warnings,
             incompatibilities,
             sideOverlapAllianceIds: sideIndex.sideOverlapAllianceIds,
-            aavaCapable: false,
         };
     }
 
@@ -423,7 +420,6 @@ function mergeWarWeb(
             warnings,
             incompatibilities,
             sideOverlapAllianceIds: sideIndex.sideOverlapAllianceIds,
-            aavaCapable: false,
         };
     }
 
@@ -521,7 +517,6 @@ function mergeWarWeb(
         warnings,
         incompatibilities,
         sideOverlapAllianceIds: sideIndex.sideOverlapAllianceIds,
-        aavaCapable: mergedSourceMatrixCount > 0,
     };
 }
 
@@ -878,8 +873,7 @@ export function mergeCompositeConflict(
             headerReconciliationWarnings: [...headers.warnings],
             warWebReconciliationWarnings: [...mergedWarWeb.warnings],
             sideOverlapAllianceIds: [...mergedWarWeb.sideOverlapAllianceIds],
-            aavaCapable: mergedWarWeb.aavaCapable,
-            aavaIncompatibilities: [...mergedWarWeb.incompatibilities],
+            warWebIncompatibilities: [...mergedWarWeb.incompatibilities],
         },
     };
 }
