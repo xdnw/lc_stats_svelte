@@ -5,6 +5,7 @@ import {
     isConflictCustomMetricKey,
     sanitizeConflictCustomColumn,
     sanitizeConflictCustomColumns,
+    type ConflictCustomColumnCapabilities,
     type ConflictCustomColumnConfig,
     type ConflictCustomMetricOption,
 } from "./conflictCustomColumns";
@@ -82,9 +83,14 @@ export function upsertConflictCustomColumnState(
         previousId?: string | null;
         config: unknown;
         validMetricKeys?: Iterable<string> | null;
+        capabilities?: ConflictCustomColumnCapabilities | null;
     },
 ): ConflictCustomColumnStateSlice | null {
-    const nextConfig = sanitizeConflictCustomColumn(input.config, input.validMetricKeys);
+    const nextConfig = sanitizeConflictCustomColumn(
+        input.config,
+        input.validMetricKeys,
+        input.capabilities,
+    );
     if (!nextConfig) {
         return null;
     }
@@ -111,7 +117,11 @@ export function upsertConflictCustomColumnState(
         }
     }
 
-    nextCustomColumns = sanitizeConflictCustomColumns(nextCustomColumns, input.validMetricKeys);
+    nextCustomColumns = sanitizeConflictCustomColumns(
+        nextCustomColumns,
+        input.validMetricKeys,
+        input.capabilities,
+    );
 
     let nextColumns = [...state.columns];
     if (previousId && previousId !== nextConfig.id) {
@@ -128,7 +138,11 @@ export function upsertConflictCustomColumnState(
         columns: normalizeConflictLayoutColumnsForCustomColumns(
             state.layout,
             dedupeOrdered(nextColumns),
-            getConflictCustomColumnIdsForLayout(state.layout, nextCustomColumns),
+            getConflictCustomColumnIdsForLayout(
+                state.layout,
+                nextCustomColumns,
+                input.capabilities,
+            ),
         ),
         customColumns: nextCustomColumns,
     };

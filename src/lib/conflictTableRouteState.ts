@@ -2,6 +2,7 @@ import type { ColumnPreset } from "./columnPresets";
 import {
     filterConflictCustomColumnsForLayout,
     getConflictCustomColumnIdsForLayout,
+    type ConflictCustomColumnCapabilities,
     type ConflictCustomColumnConfig,
 } from "./conflictCustomColumns";
 import type { ConflictGridScopeConfig, ConflictGridViewConfig } from "./conflictGrid/protocol";
@@ -38,7 +39,9 @@ export function parseConflictTableRouteState(
     query: URLSearchParams,
     defaults: ConflictTableLayoutState = createDefaultConflictTableLayoutState(),
 ): ConflictTableLayoutState {
-    return parseConflictLayoutQuery(query, defaults);
+    return sanitizeConflictTableScopedCustomColumns(
+        parseConflictLayoutQuery(query, defaults),
+    );
 }
 
 export function getConflictTableActiveCustomColumnIds(
@@ -47,6 +50,7 @@ export function getConflictTableActiveCustomColumnIds(
     return getConflictCustomColumnIdsForLayout(
         layoutState.layout,
         layoutState.customColumns,
+        getConflictTableCustomColumnCapabilities(layoutState),
     );
 }
 
@@ -56,7 +60,50 @@ export function getConflictTableCustomColumnsForGrid(
     return filterConflictCustomColumnsForLayout(
         layoutState.layout,
         layoutState.customColumns,
+        getConflictTableCustomColumnCapabilities(layoutState),
     );
+}
+
+export function getConflictTableCustomColumnCapabilities(
+    layoutState: Pick<ConflictTableLayoutState, "layout" | "statsMode" | "scopeEntity">,
+): ConflictCustomColumnCapabilities {
+    return {
+        allowMemberRollups: !(
+            layoutState.layout === ConflictGridLayout.ALLIANCE &&
+            layoutState.statsMode === "scoped" &&
+            layoutState.scopeEntity === "alliance"
+        ),
+    };
+}
+
+function sanitizeConflictTableScopedCustomColumns(
+    layoutState: ConflictTableLayoutState,
+): ConflictTableLayoutState {
+    const capabilities = getConflictTableCustomColumnCapabilities(layoutState);
+    if (capabilities.allowMemberRollups) {
+        return layoutState;
+    }
+
+    const customColumns = filterConflictCustomColumnsForLayout(
+        layoutState.layout,
+        layoutState.customColumns,
+        capabilities,
+    );
+    if (customColumns.length === layoutState.customColumns.length) {
+        return layoutState;
+    }
+
+    return {
+        ...layoutState,
+        columns: normalizeConflictLayoutColumns(layoutState.layout, layoutState.columns, {
+            customColumnIds: getConflictCustomColumnIdsForLayout(
+                layoutState.layout,
+                customColumns,
+                capabilities,
+            ),
+        }),
+        customColumns,
+    };
 }
 
 export function buildConflictTableViewConfig(options: {
@@ -195,7 +242,8 @@ export function applyConflictTableAllianceScopeSelection(options: {
     ];
     nextScopedIdsByCoalition[options.coalitionIndex] = [...options.ids];
 
-    return normalizeConflictTableScopeState(
+    return sanitizeConflictTableScopedCustomColumns(
+        normalizeConflictTableScopeState(
         {
             ...options.layoutState,
             statsMode: "scoped",
@@ -203,7 +251,7 @@ export function applyConflictTableAllianceScopeSelection(options: {
             scopedIdsByCoalition: nextScopedIdsByCoalition,
         },
         options.scopeCoalitions,
-    );
+    ));
 }
 
 export function buildConflictTableGridInitialState(options: {
@@ -260,7 +308,7 @@ export function applyConflictTableLayoutSelection(
               ? ConflictGridLayout.NATION
               : ConflictGridLayout.COALITION;
 
-    return {
+    return sanitizeConflictTableScopedCustomColumns({
         ...layoutState,
         layout: nextLayout,
         columns: normalizeConflictLayoutColumns(
@@ -270,7 +318,7 @@ export function applyConflictTableLayoutSelection(
                 customColumnIds: getConflictTableActiveCustomColumnIds(layoutState),
             },
         ),
-    };
+    });
 }
 
 export function applyConflictTableLayoutPreset(options: {
@@ -349,13 +397,13 @@ export function applyConflictTableColumnPreset(options: {
 
     return {
         changed,
-        nextState: {
+        nextState: sanitizeConflictTableScopedCustomColumns({
             ...options.layoutState,
             columns: nextColumns,
             sort: nextSort,
             order: nextOrder,
             customColumns: nextCustomColumns,
-        },
+        }),
     };
 }
 

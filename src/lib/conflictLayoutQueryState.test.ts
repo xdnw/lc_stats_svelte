@@ -135,7 +135,6 @@ describe("conflictLayoutQueryState", () => {
             order: "desc",
             columns: "name.loss:infra.off:wars",
             cc: null,
-            stats: null,
             scope: null,
             sc0: null,
             sc1: null,

@@ -155,7 +155,6 @@ export function serializeConflictLayoutQuery(
         cc: options?.clearSortAndColumns
             ? null
             : serializeConflictCustomColumnsForQuery(state.customColumns),
-        stats: null,
         scope: scopeEntity,
         sc0: scopeEntity ? scopedIdsByCoalition[0].join(".") || null : null,
         sc1: scopeEntity ? scopedIdsByCoalition[1].join(".") || null : null,

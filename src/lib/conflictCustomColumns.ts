@@ -1,5 +1,9 @@
 type ConflictLayoutValue = 0 | 1 | 2;
 
+export type ConflictCustomColumnCapabilities = {
+    allowMemberRollups: boolean;
+};
+
 export type ConflictCustomDisplayKind = "number" | "percent" | "money" | "flag";
 export type ConflictCustomValueUnit = "number" | "money";
 export type ConflictCustomBinaryOp = "add" | "sub" | "mul" | "div";
@@ -928,9 +932,13 @@ export function buildConflictCustomColumnSentencePreview(
 export function sanitizeConflictCustomColumn(
     input: unknown,
     validMetricKeys?: Iterable<string> | null,
+    capabilities?: ConflictCustomColumnCapabilities | null,
 ): ConflictCustomColumnConfig | null {
     const sanitized = sanitizeConflictCustomColumnInternal(input, validMetricKeys);
     if (!sanitized) {
+        return null;
+    }
+    if (capabilities?.allowMemberRollups === false && sanitized.kind === "member-rollup") {
         return null;
     }
 
@@ -979,13 +987,15 @@ export function sanitizeConflictCustomColumn(
 export function normalizeConflictCustomColumnDraft(
     input: unknown,
     validMetricKeys?: Iterable<string> | null,
+    capabilities?: ConflictCustomColumnCapabilities | null,
 ): ConflictCustomColumnDraft | null {
-    return sanitizeConflictCustomColumn(input, validMetricKeys);
+    return sanitizeConflictCustomColumn(input, validMetricKeys, capabilities);
 }
 
 export function sanitizeConflictCustomColumns(
     input: unknown,
     validMetricKeys?: Iterable<string> | null,
+    capabilities?: ConflictCustomColumnCapabilities | null,
 ): ConflictCustomColumnConfig[] {
     if (!Array.isArray(input)) {
         return [];
@@ -995,7 +1005,7 @@ export function sanitizeConflictCustomColumns(
     const seenIds = new Set<string>();
 
     for (const item of input) {
-        const next = sanitizeConflictCustomColumn(item, validMetricKeys);
+        const next = sanitizeConflictCustomColumn(item, validMetricKeys, capabilities);
         if (!next || seenIds.has(next.id)) {
             continue;
         }
@@ -1140,8 +1150,9 @@ export function parseConflictCustomColumnsFromQuery(
 export function filterConflictCustomColumnsForLayout(
     layout: ConflictLayoutValue,
     customColumns: ConflictCustomColumnConfig[],
+    capabilities?: ConflictCustomColumnCapabilities | null,
 ): ConflictCustomColumnConfig[] {
-    if (layout !== 2) {
+    if (layout !== 2 && capabilities?.allowMemberRollups !== false) {
         return [...customColumns];
     }
     return customColumns.filter((column) => column.kind === "row-formula");
@@ -1150,8 +1161,9 @@ export function filterConflictCustomColumnsForLayout(
 export function getConflictCustomColumnIdsForLayout(
     layout: ConflictLayoutValue,
     customColumns: ConflictCustomColumnConfig[],
+    capabilities?: ConflictCustomColumnCapabilities | null,
 ): string[] {
-    return filterConflictCustomColumnsForLayout(layout, customColumns).map(
+    return filterConflictCustomColumnsForLayout(layout, customColumns, capabilities).map(
         (column) => column.id,
     );
 }

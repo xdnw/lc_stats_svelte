@@ -6,6 +6,7 @@ import {
     applyConflictTableColumnPreset,
     applyConflictTableGridStateChange,
     buildConflictTableViewConfig,
+    getConflictTableCustomColumnCapabilities,
     getConflictTableStatsMode,
 } from "./conflictTableRouteState";
 import { createDefaultConflictTableLayoutState } from "./conflictTablePresets";
@@ -163,5 +164,40 @@ describe("conflictTableRouteState", () => {
         expect(result.nextState.statsMode).toBe("scoped");
         expect(result.nextState.scopeEntity).toBe("alliance");
         expect(result.nextState.scopedIdsByCoalition).toEqual([[101], [201]]);
+    });
+
+    it("drops member-rollup columns when scoped Alliance mode becomes active", () => {
+        const memberRollup = sanitizeConflictCustomColumn({
+            kind: "member-rollup",
+            label: "Scoped wars",
+            reducer: "count",
+            display: "number",
+            expr: {
+                kind: "compare",
+                op: "gt",
+                left: { kind: "metric", metric: "off:wars" },
+                right: { kind: "value", value: 0 },
+            },
+        });
+        const layoutState = createDefaultConflictTableLayoutState();
+        layoutState.layout = 1;
+        layoutState.columns = ["name", memberRollup!.id, "off:wars"];
+        layoutState.customColumns = [memberRollup!];
+
+        const nextState = applyConflictTableAllianceScopeSelection({
+            layoutState,
+            coalitionIndex: 1,
+            ids: [201],
+            scopeCoalitions: [
+                { alliance_ids: [101, 102] },
+                { alliance_ids: [201, 202] },
+            ],
+        });
+
+        expect(nextState.customColumns).toEqual([]);
+        expect(nextState.columns).toEqual(["name", "off:wars"]);
+        expect(getConflictTableCustomColumnCapabilities(nextState)).toEqual({
+            allowMemberRollups: false,
+        });
     });
 });

@@ -265,6 +265,27 @@ describe("conflictCustomColumns", () => {
         ]);
     });
 
+    it("rejects member rollups when the current view disables them", () => {
+        expect(
+            sanitizeConflictCustomColumn(
+                {
+                    kind: "member-rollup",
+                    label: "Scoped count",
+                    reducer: "count",
+                    display: "number",
+                    expr: {
+                        kind: "compare",
+                        op: "gt",
+                        left: { kind: "metric", metric: "off:wars" },
+                        right: { kind: "value", value: 0 },
+                    },
+                },
+                VALID_METRICS,
+                { allowMemberRollups: false },
+            ),
+        ).toBeNull();
+    });
+
     it("upserts and deletes custom-column state while keeping visible ids in sync", () => {
         const created = upsertConflictCustomColumnState(
             {

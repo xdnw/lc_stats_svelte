@@ -72,6 +72,7 @@
         applyConflictTableLayoutSelection,
         buildConflictTableGridInitialState,
         buildConflictTableViewConfig,
+        getConflictTableCustomColumnCapabilities,
         getConflictTableStatsMode,
         parseConflictTableRouteState,
     } from "$lib/conflictTableRouteState";
@@ -1109,7 +1110,6 @@
             sort: DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.sort,
             order: "desc",
             columns: DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.columns.join("."),
-            stats: "full",
             scope: null,
             sc0: null,
             sc1: null,
@@ -1701,7 +1701,7 @@
         kpiCollapsed = localStorage.getItem(kpiCollapseStorageKey()) === "1";
 
         bootstrapIdRouteLifecycle({
-            restoreParams: ["layout", "sort", "order", "columns", "cc", "stats", "scope", "sc0", "sc1", "kpiw", "grid"],
+            restoreParams: ["layout", "sort", "order", "columns", "cc", "scope", "sc0", "sc1", "kpiw", "grid"],
             preserveParams: ["id"],
             onMissingId: () => {
                 _loadError = "Missing conflict id in URL";
@@ -1965,6 +1965,7 @@
             existingColumns={_layoutData.customColumns}
             metricOptions={customMetricOptions}
             validMetricKeys={customMetricKeys}
+            allowMemberRollups={getConflictTableCustomColumnCapabilities(_layoutData).allowMemberRollups}
             on:close={closeConflictCustomColumnModal}
             on:save={handleConflictCustomColumnSave}
             on:delete={handleConflictCustomColumnDelete}

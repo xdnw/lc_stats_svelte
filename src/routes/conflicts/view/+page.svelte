@@ -103,6 +103,7 @@
         buildConflictTableViewConfig,
         getConflictTableStatsMode,
         getConflictTableActiveCustomColumnIds,
+        getConflictTableCustomColumnCapabilities,
         getConflictTableCustomColumnsForGrid,
         parseConflictTableRouteState,
     } from "$lib/conflictTableRouteState";
@@ -791,6 +792,7 @@
                 previousId: event.detail.previousId,
                 config: event.detail.config,
                 validMetricKeys: customMetricKeys,
+                capabilities: getConflictTableCustomColumnCapabilities(layoutState),
             },
         );
         if (!nextState) {
@@ -1248,7 +1250,7 @@
     onMount(() => {
         kpiCollapsed = localStorage.getItem(compositeKpiCollapseStorageKey()) === "1";
         applySavedQueryParamsIfMissing(
-            ["aid", "layout", "sort", "order", "columns", "cc", "stats", "scope", "sc0", "sc1", "kpiw", "grid"],
+            ["aid", "layout", "sort", "order", "columns", "cc", "scope", "sc0", "sc1", "kpiw", "grid"],
             ["ids"],
             scopedStorageKey(data.selectedAllianceId),
         );
@@ -1522,6 +1524,7 @@
                     existingColumns={layoutState.customColumns}
                     metricOptions={customMetricOptions}
                     validMetricKeys={customMetricKeys}
+                    allowMemberRollups={getConflictTableCustomColumnCapabilities(layoutState).allowMemberRollups}
                     on:close={closeConflictCustomColumnModal}
                     on:save={handleConflictCustomColumnSave}
                     on:delete={handleConflictCustomColumnDelete}

@@ -142,6 +142,7 @@
     export let existingColumns: ConflictCustomColumnConfig[] = [];
     export let metricOptions: ConflictCustomMetricOption[] = [];
     export let validMetricKeys: string[] = [];
+    export let allowMemberRollups = layout !== 2;
 
     const dispatch = createEventDispatcher<{
         close: undefined;
@@ -577,7 +578,9 @@
         advancedMode = selectedTemplate === "advanced";
         quickState = seedQuickState(config);
         setDraft(config);
-        const sanitized = sanitizeConflictCustomColumn(config, validMetricKeys);
+        const sanitized = sanitizeConflictCustomColumn(config, validMetricKeys, {
+            allowMemberRollups,
+        });
         const preview = sanitized
             ? buildConflictCustomColumnSentencePreview(toSemanticConfig(sanitized))
             : "";
@@ -812,7 +815,7 @@
     }
 
     $: availableTemplates =
-        layout === 2
+        layout === 2 || !allowMemberRollups
             ? TEMPLATE_DEFS.filter((template) => !template.memberOnly)
             : TEMPLATE_DEFS;
     $: if (open && !lastOpen) {
@@ -824,13 +827,17 @@
         lastOpen = false;
         resetDraft();
     }
-    $: sanitizedDraft = sanitizeConflictCustomColumn(draft, validMetricKeys);
+    $: sanitizedDraft = sanitizeConflictCustomColumn(draft, validMetricKeys, {
+        allowMemberRollups,
+    });
     $: sentencePreview = sanitizedDraft
         ? buildConflictCustomColumnSentencePreview(toSemanticConfig(sanitizedDraft))
         : "";
     $: validationMessage =
         metricOptions.length === 0
             ? "No native conflict metrics are available for this editor."
+                        : !allowMemberRollups && draft.kind === "member-rollup"
+                            ? "Scoped Alliance stats support row formulas only."
             : layout === 2 && draft.kind === "member-rollup"
               ? "Nation layout supports row formulas only."
               : sanitizedDraft == null
@@ -1102,7 +1109,7 @@
 
                     <div class="ux-custom-advanced">
                         <div class="ux-custom-advanced__controls">
-                            {#if layout !== 2}
+                            {#if layout !== 2 && allowMemberRollups}
                                 <label class="ux-custom-field">
                                     <span class="small fw-semibold">Column family</span>
                                     <select class="form-select form-select-sm" value={draft.kind} on:change={(event) => setAdvancedKind((event.currentTarget as HTMLSelectElement).value as DraftColumnInput["kind"])}>
