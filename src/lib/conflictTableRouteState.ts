@@ -44,6 +44,26 @@ export function parseConflictTableRouteState(
     );
 }
 
+export function createConflictTableQueryDefaults(): {
+    layout: "coalition";
+    sort: string;
+    order: "desc";
+    columns: string;
+    scope: null;
+    sc0: null;
+    sc1: null;
+} {
+    return {
+        layout: "coalition",
+        sort: DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.sort,
+        order: "desc",
+        columns: DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.columns.join("."),
+        scope: null,
+        sc0: null,
+        sc1: null,
+    };
+}
+
 export function getConflictTableActiveCustomColumnIds(
     layoutState: ConflictTableLayoutState,
 ): string[] {

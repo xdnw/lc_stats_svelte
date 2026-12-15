@@ -72,6 +72,7 @@
         applyConflictTableLayoutSelection,
         buildConflictTableGridInitialState,
         buildConflictTableViewConfig,
+        createConflictTableQueryDefaults,
         getConflictTableCustomColumnCapabilities,
         parseConflictTableRouteState,
     } from "$lib/conflictTableRouteState";
@@ -1103,19 +1104,6 @@
         showKpiBuilderModal = false;
     }
 
-    function queryDefaults() {
-        return {
-            layout: "coalition",
-            sort: DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.sort,
-            order: "desc",
-            columns: DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.columns.join("."),
-            scope: null,
-            sc0: null,
-            sc1: null,
-            kpiw: serializeKpiWidgetsForUrlWithId(DEFAULT_KPI_WIDGETS, makeKpiId),
-        };
-    }
-
     type SyncUrlStateOptions = {
         includeKpi?: boolean;
         replace?: boolean;
@@ -1137,7 +1125,10 @@
 
         setQueryParams(values, {
             replace: options.replace ?? false,
-            defaults: queryDefaults(),
+            defaults: {
+                ...createConflictTableQueryDefaults(),
+                kpiw: serializeKpiWidgetsForUrlWithId(DEFAULT_KPI_WIDGETS, makeKpiId),
+            },
         });
 
         if (options.persist) {
@@ -1776,7 +1767,6 @@
         activeTab={layoutTabFromIndex(_layoutData.layout)}
         routeKind="single"
         currentLayout={_layoutData.layout}
-        enableScopedAllianceMode={true}
         {allianceScopeCoalitions}
         scopedAllianceIdsByCoalition={_layoutData.scopedIdsByCoalition}
         onScopedAllianceIdsChange={handleScopedAllianceIdsChange}

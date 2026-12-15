@@ -6,9 +6,13 @@ import {
     applyConflictTableColumnPreset,
     applyConflictTableGridStateChange,
     buildConflictTableViewConfig,
+    createConflictTableQueryDefaults,
     getConflictTableCustomColumnCapabilities,
 } from "./conflictTableRouteState";
-import { createDefaultConflictTableLayoutState } from "./conflictTablePresets";
+import {
+    DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET,
+    createDefaultConflictTableLayoutState,
+} from "./conflictTablePresets";
 
 function createGridState(overrides?: Partial<GridQueryState>): GridQueryState {
     return {
@@ -25,6 +29,18 @@ function createGridState(overrides?: Partial<GridQueryState>): GridQueryState {
 }
 
 describe("conflictTableRouteState", () => {
+    it("builds shared conflict-table query defaults without route-local duplication", () => {
+        expect(createConflictTableQueryDefaults()).toEqual({
+            layout: "coalition",
+            sort: DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.sort,
+            order: "desc",
+            columns: DEFAULT_CONFLICT_TABLE_LAYOUT_PRESET.columns.join("."),
+            scope: null,
+            sc0: null,
+            sc1: null,
+        });
+    });
+
     it("builds scoped conflict-table view configs", () => {
         const layoutState = createDefaultConflictTableLayoutState();
         layoutState.statsMode = "scoped";

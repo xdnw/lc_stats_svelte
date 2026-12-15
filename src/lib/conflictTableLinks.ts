@@ -7,6 +7,7 @@ import {
     type ConflictLayoutTab,
     type ConflictTabHrefContext,
 } from "./conflictTabs";
+import type { GridCellView } from "./grid/types";
 
 export function buildConflictTableViewHref(options: {
     hrefContext: ConflictTabHrefContext;
@@ -67,4 +68,34 @@ export function buildConflictAllianceScopedHref(options: {
                 : [[], [options.allianceId]],
         },
     });
+}
+
+export function buildConflictAllianceCellView(options: {
+    text: string;
+    allianceId: number;
+    coalitionIndex: 0 | 1;
+    hrefContext?: ConflictTabHrefContext;
+}): GridCellView {
+    const href = options.hrefContext
+        ? buildConflictAllianceScopedHref({
+            hrefContext: options.hrefContext,
+            coalitionIndex: options.coalitionIndex,
+            allianceId: options.allianceId,
+        })
+        : null;
+
+    if (href) {
+        return {
+            kind: "link",
+            text: options.text,
+            href,
+        };
+    }
+
+    return {
+        kind: "link",
+        text: options.text,
+        href: `https://politicsandwar.com/alliance/id=${options.allianceId}`,
+        external: true,
+    };
 }

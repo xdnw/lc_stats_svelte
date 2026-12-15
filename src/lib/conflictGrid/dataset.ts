@@ -23,7 +23,7 @@ import type { MetricCard, RankingCard, ScopeSnapshot, WidgetScope } from "../kpi
 import { buildSelectionSnapshot } from "../kpiSnapshot";
 import { formatAllianceName, formatNationName } from "../formatting";
 import type { ConflictTabHrefContext } from "../conflictTabs";
-import { buildConflictAllianceScopedHref } from "../conflictTableLinks";
+import { buildConflictAllianceCellView } from "../conflictTableLinks";
 import { createConflictCustomColumnComputer } from "../conflictCustomColumnCompute";
 import { filterConflictCustomColumnsForLayout } from "../conflictCustomColumns";
 import { encodeGridSelectionFilterValue, parseGridSelectionFilterValue } from "../grid/filterValue";
@@ -218,36 +218,6 @@ function uniqueNumericIds(values: Array<number | null | undefined>): number[] {
         next.push(parsed);
     });
     return next;
-}
-
-function buildAllianceLinkCell(options: {
-    text: string;
-    allianceId: number;
-    coalitionIndex: 0 | 1;
-    routeContext?: ConflictTabHrefContext;
-}): GridCellView {
-    const href = options.routeContext
-        ? buildConflictAllianceScopedHref({
-            hrefContext: options.routeContext,
-            coalitionIndex: options.coalitionIndex,
-            allianceId: options.allianceId,
-        })
-        : null;
-
-    if (href) {
-        return {
-            kind: "link",
-            text: options.text,
-            href,
-        };
-    }
-
-    return {
-        kind: "link",
-        text: options.text,
-        href: `https://politicsandwar.com/alliance/id=${options.allianceId}`,
-        external: true,
-    };
 }
 
 export function createConflictGridDataset(options: {
@@ -967,17 +937,17 @@ export function createConflictGridDataset(options: {
                     allianceName,
                     nationId: null,
                     nationName: null,
-                    nameCell: buildAllianceLinkCell({
+                    nameCell: buildConflictAllianceCellView({
                         text: allianceName,
                         allianceId,
                         coalitionIndex: index,
-                        routeContext: tableRouteContext,
+                        hrefContext: tableRouteContext,
                     }),
-                    allianceCell: buildAllianceLinkCell({
+                    allianceCell: buildConflictAllianceCellView({
                         text: allianceName,
                         allianceId,
                         coalitionIndex: index,
-                        routeContext: tableRouteContext,
+                        hrefContext: tableRouteContext,
                     }),
                     nameFilterText: normalizeText(allianceName),
                     nameSortText: normalizeText(allianceName),
@@ -1029,11 +999,11 @@ export function createConflictGridDataset(options: {
                         href: `https://politicsandwar.com/nation/id=${nationId}`,
                         external: true,
                     },
-                    allianceCell: buildAllianceLinkCell({
+                    allianceCell: buildConflictAllianceCellView({
                         text: allianceName,
                         allianceId,
                         coalitionIndex: index,
-                        routeContext: tableRouteContext,
+                        hrefContext: tableRouteContext,
                     }),
                     nameFilterText: normalizeText(`${nationName} ${allianceName}`),
                     nameSortText: normalizeText(nationName),
@@ -1215,17 +1185,17 @@ export function createConflictGridDataset(options: {
                     allianceName,
                     nationId: null,
                     nationName: null,
-                    nameCell: buildAllianceLinkCell({
+                    nameCell: buildConflictAllianceCellView({
                         text: allianceName,
                         allianceId,
                         coalitionIndex: index,
-                        routeContext: tableRouteContext,
+                        hrefContext: tableRouteContext,
                     }),
-                    allianceCell: buildAllianceLinkCell({
+                    allianceCell: buildConflictAllianceCellView({
                         text: allianceName,
                         allianceId,
                         coalitionIndex: index,
-                        routeContext: tableRouteContext,
+                        hrefContext: tableRouteContext,
                     }),
                     nameFilterText: normalizeText(allianceName),
                     nameSortText: normalizeText(allianceName),

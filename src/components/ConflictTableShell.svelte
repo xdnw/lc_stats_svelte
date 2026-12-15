@@ -42,7 +42,6 @@
     };
 
     export let compactControls = false;
-    export let enableScopedAllianceMode = false;
     export let allianceScopeCoalitions: AllianceScopeCoalition[] = [];
     export let scopedAllianceIdsByCoalition: [number[], number[]] = [[], []];
     export let onScopedAllianceIdsChange:
@@ -322,7 +321,7 @@
     </li>
 </ul>
 
-{#if enableScopedAllianceMode && currentLayout === 1}
+{#if onScopedAllianceIdsChange && currentLayout === 1}
     <div class="ux-conflict-scope-shell ux-surface p-2 mb-2">
         <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap mb-2">
             <div class="fw-bold">Alliance matchup scope</div>
